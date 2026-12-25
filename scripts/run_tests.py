@@ -23,6 +23,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+
+def _configure_utf8_stdio() -> None:
+    """Windows 非中文代码页（如 CI 的 cp1252）下中文输出不报 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_configure_utf8_stdio()
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NATIVE = os.path.join(ROOT, "native")
 UI_TESTS = os.path.join(ROOT, "native", "GalleryApp", "tests")
@@ -189,6 +201,7 @@ def main() -> int:
     env["HUIXIA_RECYCLE_DIR"] = recycle_dir
     env["HUIXIA_DEBUG_PORT"] = str(args.debug_port)
     env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
 
     headless = None
     gui = None

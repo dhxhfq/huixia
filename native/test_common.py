@@ -1,6 +1,19 @@
 """测试公共路径配置：所有测试通过环境变量定位隔离数据目录，不依赖作者本机路径。"""
 import ctypes
 import os
+import sys
+
+
+def _configure_utf8_stdio() -> None:
+    """Windows 非中文代码页（如 CI 的 cp1252）下中文输出不报 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_configure_utf8_stdio()
 
 
 def long_path(p: str) -> str:
