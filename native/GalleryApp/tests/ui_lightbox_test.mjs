@@ -74,6 +74,11 @@ try {
           && Math.abs((pr.top + pr.height / 2) - (sr.top + sr.height / 2)) < 2
           && Math.abs((nr.top + nr.height / 2) - (sr.top + sr.height / 2)) < 2;
       })(),
+      zoomBarOutside: (() => {
+        const sr = stage.getBoundingClientRect();
+        const br = document.getElementById('lbZoomBar').getBoundingClientRect();
+        return br.top >= sr.bottom - 0.5 && br.bottom <= innerHeight + 1;
+      })(),
     };
     const r = stage.getBoundingClientRect();
     stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
@@ -205,7 +210,7 @@ const z = results.zoom || {};
 const s = results.sequence || {};
 const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.label === '100%' && z.initial.scale === 1
   && z.initial.outDisabled && z.initial.fitDisabled && z.initial.actualDisabled
-  && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.blankClosed === true
+  && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.initial.zoomBarOutside && z.blankClosed === true
   && z.afterWheel?.scale > 1.4 && z.afterWheel.label !== '100%' && !z.afterWheel.outDisabled && !z.afterWheel.fitDisabled
   && z.afterBtnIn?.scale > z.afterWheel.scale && z.afterBtnOut?.scale < z.afterBtnIn.scale
   && z.afterDblFit?.scale === 1 && z.afterDblFit.label === '100%' && z.afterDblFit.fitDisabled

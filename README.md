@@ -6,7 +6,7 @@
 
 绘匣是一款面向本地 AI 绘画工作流的 **Windows 原生 PNG 资产管理与检索工具**。它为 ComfyUI / A1111 生成的图片建立本地索引，解析提示词、模型、LoRA 与生成参数，提供筛选、评分、状态、虚拟相册、双图对比、工作流导出、干净导出与 ComfyUI 预检复刻等能力。所有数据保存在本机 SQLite，不联网、不上传。
 
-> 当前开源版本 **v1.2.2**（Windows 10/11 x64，自带 .NET 8 运行时，单文件 `绘匣.exe`）。
+> 当前开源版本 **v1.2.3**（Windows 10/11 x64，自带 .NET 8 运行时，单文件 `绘匣.exe`）。
 
 ![绘匣主界面](docs/screenshots/main.png)
 
@@ -25,7 +25,7 @@
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/dhxhfq/huixia/releases) 下载 `Huixia-v1.2.2-win-x64.exe`（资源标签为 `绘匣.exe`，Windows 10/11 x64，需要系统已安装 WebView2 Runtime；Windows 11 默认自带）。
+1. 从 [Releases](https://github.com/dhxhfq/huixia/releases) 下载 `Huixia-v1.2.3-win-x64.exe`（资源标签为 `绘匣.exe`，Windows 10/11 x64，需要系统已安装 WebView2 Runtime；Windows 11 默认自带）。
 2. 双击运行；首次启动点击左下角 **设置**，添加存放 PNG 图片的目录（例如 ComfyUI 的 `output` 目录）。
 3. 后续直接在相册中搜索、评分、整理；需要复刻出图时，在左下角 **设置** 中确认 ComfyUI 地址（默认 `http://127.0.0.1:8188`）。
 

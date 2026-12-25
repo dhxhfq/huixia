@@ -197,10 +197,12 @@
     <div class="hover-status-bar" id="hoverStatusBar" hidden></div>
 
     <section class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle" tabindex="-1" hidden>
-      <div class="lightbox-stage" id="lbStage">
-        <button class="lightbox-nav lightbox-prev" id="prevBtn" title="上一张（←）" aria-label="上一张">‹</button>
-        <img class="lightbox-image" id="lbImg" alt="" draggable="false" />
-        <button class="lightbox-nav lightbox-next" id="nextBtn" title="下一张（→）" aria-label="下一张">›</button>
+      <div class="lightbox-viewer">
+        <div class="lightbox-stage" id="lbStage">
+          <button class="lightbox-nav lightbox-prev" id="prevBtn" title="上一张（←）" aria-label="上一张">‹</button>
+          <img class="lightbox-image" id="lbImg" alt="" draggable="false" />
+          <button class="lightbox-nav lightbox-next" id="nextBtn" title="下一张（→）" aria-label="下一张">›</button>
+        </div>
         <div class="lightbox-zoom-bar" id="lbZoomBar" role="toolbar" aria-label="图片缩放">
           <button class="lightbox-zoom-btn" id="zoomOutBtn" type="button" title="缩小（-）" aria-label="缩小">−</button>
           <span class="lightbox-zoom-label" id="lbZoomLabel" role="status" aria-live="polite" title="当前显示比例（相对原始像素）">100%</span>
