@@ -4,7 +4,7 @@ const ids = [
   'stat', 'q', 'scope', 'tagType', 'tagValue', 'tagOp', 'addTagFilterBtn', 'grid', 'err', 'lightbox',
   'lbImg', 'lbTitle', 'lbPath', 'lbPos', 'lbNeg', 'lbParams', 'toast', 'searchBtn', 'clearBtn', 'refreshBtn',
   'lbStage', 'lbZoomBar', 'lbZoomLabel', 'zoomOutBtn', 'zoomInBtn', 'zoomFitBtn', 'zoomActualBtn',
-  'closeBtn', 'prevBtn', 'nextBtn', 'copyPosBtn', 'copyAllBtn', 'openBtn', 'folderBtn', 'recycleCount',
+  'prevBtn', 'nextBtn', 'copyPosBtn', 'copyAllBtn', 'openBtn', 'folderBtn', 'recycleCount',
   'recycleBar', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
   'favImageBtn', 'groupBtn', 'groupBySelect', 'confirmDialog', 'confirmTitle', 'confirmMessage', 'confirmCancelBtn',
   'confirmOkBtn', 'batchBtn', 'batchBar', 'batchStat', 'selectAllBtn', 'clearSelectionBtn', 'batchAlbumActions',
@@ -252,7 +252,7 @@ export function showLightbox(file, source, mode = 'album') {
   elements.lbNeg.textContent = '—';
   elements.lbParams.replaceChildren();
   elements.lightbox.hidden = false;
-  if (isOpening) elements.closeBtn.focus();
+  if (isOpening) elements.lightbox.focus();
 }
 
 export function hideLightbox() {

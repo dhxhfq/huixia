@@ -63,6 +63,17 @@ try {
       fitDisabled: document.getElementById('zoomFitBtn').disabled,
       actualDisabled: document.getElementById('zoomActualBtn').disabled,
       natural: [img.naturalWidth, img.naturalHeight],
+      hasCloseBtn: !!document.getElementById('closeBtn'),
+      navInStage: document.getElementById('prevBtn').parentElement === stage && document.getElementById('nextBtn').parentElement === stage,
+      navAligned: (() => {
+        const sr = stage.getBoundingClientRect();
+        const pr = document.getElementById('prevBtn').getBoundingClientRect();
+        const nr = document.getElementById('nextBtn').getBoundingClientRect();
+        const dr = document.querySelector('.detail-panel').getBoundingClientRect();
+        return pr.left >= sr.left && nr.right <= sr.right && nr.right <= dr.left + 1
+          && Math.abs((pr.top + pr.height / 2) - (sr.top + sr.height / 2)) < 2
+          && Math.abs((nr.top + nr.height / 2) - (sr.top + sr.height / 2)) < 2;
+      })(),
     };
     const r = stage.getBoundingClientRect();
     stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
@@ -97,7 +108,10 @@ try {
     key('ArrowRight');
     await sleep(700);
     const afterNext = { title: norm(document.getElementById('lbTitle')), scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), transform: img.style.transform || '' };
-    return { initial, afterWheel, afterBtnIn, afterBtnOut, afterDblFit, afterDblZoom, afterPlus, afterMinus, afterActual, beforeNext, afterNext };
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }));
+    await sleep(250);
+    const blankClosed = document.getElementById('lightbox').hidden;
+    return { initial, afterWheel, afterBtnIn, afterBtnOut, afterDblFit, afterDblZoom, afterPlus, afterMinus, afterActual, beforeNext, afterNext, blankClosed };
   })()`);
 
   // 2. 单张移到回收站：保持灯箱并跳到下一张；回收站单张恢复：连续浏览并在空列表时关闭
@@ -124,7 +138,7 @@ try {
       document.getElementById('confirmOkBtn').click();
       return { title, open };
     };
-    if (!document.getElementById('lightbox').hidden) { document.getElementById('closeBtn').click(); await sleep(200); }
+    if (!document.getElementById('lightbox').hidden) { document.getElementById('lightbox').click(); await sleep(200); }
     document.querySelector('#grid [data-fullpath]').click();
     await sleep(800);
     const first = norm(document.getElementById('lbTitle'));
@@ -150,7 +164,7 @@ try {
       recycleCount: norm(document.getElementById('recycleCount')), stat: norm(document.getElementById('stat')),
     };
     // 关闭灯箱，进入回收站；单张恢复应保持灯箱并显示下一张回收站图片，最后一张恢复后列表为空才关闭
-    document.getElementById('closeBtn').click();
+    document.getElementById('lightbox').click();
     await sleep(200);
     document.querySelector('#sideNav [data-view="recycle"]').click();
     await sleep(800);
@@ -191,6 +205,7 @@ const z = results.zoom || {};
 const s = results.sequence || {};
 const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.label === '100%' && z.initial.scale === 1
   && z.initial.outDisabled && z.initial.fitDisabled && z.initial.actualDisabled
+  && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.blankClosed === true
   && z.afterWheel?.scale > 1.4 && z.afterWheel.label !== '100%' && !z.afterWheel.outDisabled && !z.afterWheel.fitDisabled
   && z.afterBtnIn?.scale > z.afterWheel.scale && z.afterBtnOut?.scale < z.afterBtnIn.scale
   && z.afterDblFit?.scale === 1 && z.afterDblFit.label === '100%' && z.afterDblFit.fitDisabled

@@ -321,7 +321,6 @@ function bindEvents() {
   elements.toRecycleBtn.addEventListener('click', () => { void moveToRecycle(); });
   elements.restoreBtn.addEventListener('click', () => { void restoreFile(); });
   elements.purgeBtn.addEventListener('click', () => { void purgeFile(); });
-  elements.closeBtn.addEventListener('click', hideLightbox);
   elements.lightbox.addEventListener('click', (e) => {
     if (e.target === elements.lightbox || (e.target === elements.lbStage && !wasLightboxDrag())) hideLightbox();
   });

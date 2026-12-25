@@ -56,7 +56,7 @@ try {
     if (titleInput) { titleInput.value = testTitle; titleInput.dispatchEvent(new Event('input')); }
     document.getElementById('formModalOk').click();
     await new Promise(r => setTimeout(r, 800));
-    document.getElementById('closeBtn').click();
+    document.getElementById('lightbox').click();
     const after = await (await fetch('/infinite_image_browsing/api/recipes?limit=50')).json();
     return { beforeTotal: before.total, modalOpen, afterTotal: after.total, hasTestTitle: (after.recipes || []).some(r => r.title === testTitle) };
   })()`);

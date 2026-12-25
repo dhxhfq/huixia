@@ -56,7 +56,7 @@ const res = await evalJs(`(async () => {
   await new Promise(r => setTimeout(r, 700));
   const lbOpen = !document.getElementById('lightbox').hidden;
   const lbTitle = document.getElementById('lbTitle').textContent;
-  document.getElementById('closeBtn').click();
+  document.getElementById('lightbox').click();
   return { statuses, cards, selected, lbOpen, lbTitle, err: document.getElementById('err')?.textContent || '' };
 })()`);
 

@@ -116,7 +116,7 @@ results.assetMeta = await evalJs(`(async () => {
   const favMid = (await waitFav(favAfter)) ? favBtn.textContent : favBtn.textContent;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
   const favBack = (await waitFav(favBefore)) ? favBtn.textContent : favBtn.textContent;
-  document.getElementById('closeBtn').click();
+  document.getElementById('lightbox').click();
   return { beforeStatus, after4, restored, favBefore, favMid, favBack, favRestored: favBack === favBefore, starBtns: document.querySelectorAll('.star-btn').length };
 })()`);
 

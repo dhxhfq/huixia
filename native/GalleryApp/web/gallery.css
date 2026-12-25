@@ -45,3 +45,13 @@ input,select,.button{min-height:36px;padding:7px 10px;border:1px solid var(--bor
 .lightbox-stage.can-pan { cursor: default; }
 .lightbox-stage.can-pan .lightbox-image { cursor: grab; }
 .lightbox-stage.is-dragging .lightbox-image { cursor: grabbing; }
+
+/* 灯箱左右切换按钮：放在图片显示区域两侧；取消右上角关闭按钮，改为点击空白或 Esc 返回总览 */
+.lightbox:focus { outline: none; }
+.lightbox-stage .lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 44px; height: 68px; display: flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .32); background: rgba(18, 22, 30, .58); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); transition: background .15s ease, border-color .15s ease; }
+.lightbox-stage .lightbox-nav:hover, .lightbox-stage .lightbox-nav:focus-visible { background: rgba(18, 22, 30, .86); border-color: rgba(255, 255, 255, .6); outline: none; }
+.lightbox-stage .lightbox-prev { left: 12px; right: auto; }
+.lightbox-stage .lightbox-next { right: 12px; left: auto; }
+@media (max-width: 900px) {
+  .lightbox-stage .lightbox-nav { top: 50%; bottom: auto; width: 38px; height: 56px; font-size: 22px; }
+}
