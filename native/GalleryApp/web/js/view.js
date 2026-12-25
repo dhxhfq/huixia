@@ -3,6 +3,7 @@ import { h, clear } from './dom.js';
 const ids = [
   'stat', 'q', 'scope', 'tagType', 'tagValue', 'tagOp', 'addTagFilterBtn', 'grid', 'err', 'lightbox',
   'lbImg', 'lbTitle', 'lbPath', 'lbPos', 'lbNeg', 'lbParams', 'toast', 'searchBtn', 'clearBtn', 'refreshBtn',
+  'lbStage', 'lbZoomBar', 'lbZoomLabel', 'zoomOutBtn', 'zoomInBtn', 'zoomFitBtn', 'zoomActualBtn',
   'closeBtn', 'prevBtn', 'nextBtn', 'copyPosBtn', 'copyAllBtn', 'openBtn', 'folderBtn', 'recycleCount',
   'recycleBar', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
   'favImageBtn', 'groupBtn', 'groupBySelect', 'confirmDialog', 'confirmTitle', 'confirmMessage', 'confirmCancelBtn',
@@ -258,6 +259,8 @@ export function hideLightbox() {
   if (!elements.lightbox || elements.lightbox.hidden) return;
   elements.lightbox.hidden = true;
   elements.lbImg.removeAttribute('src');
+  elements.lbImg.style.transform = '';
+  elements.lbStage?.classList.remove('can-pan', 'is-dragging');
   if (typeof window !== 'undefined') window.scrollTo(0, savedScrollY);
   const target = previousFocus;
   previousFocus = null;

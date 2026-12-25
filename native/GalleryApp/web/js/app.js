@@ -3,7 +3,7 @@ import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, re
 import { refreshOriginMap, state, uiHooks } from './state.js';
 import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
 import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, enterBatchModePreserve, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
-import { copyText, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent } from './lightbox.js';
+import { copyText, fitLightbox, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent, wasLightboxDrag, zoomLightboxIn, zoomLightboxOut } from './lightbox.js';
 import { initSearchController, loadImages, clearAllFilters, addTagCondition, updatePagerUI, renderLoadedFiles, probeTotal, reloadImagesPreservingCount } from './search_controller.js';
 import { initSidebar, loadFolderTree, loadCollectionsList, renderSideStatusList, highlightSideNav } from './sidebar.js';
 import { initBatchExtra } from './batch_extra.js';
@@ -226,7 +226,8 @@ function showShortcutsHelp() {
       ['1 / 2 / 3 / 4 / 5', '设为：精选通过 / 淘汰 / 待审稿 / 待定 / 待精修'], ['0', '清除工作流状态'],
       ['Ctrl + A', '进入批量并全选已加载（再按取消）'], ['Ctrl / Shift + 点击', '多选 / 连续范围选择（自动进入多选）'],
       ['右键图片', '打开操作菜单：收藏 / 状态 / 多选 / 移到回收站'],
-      ['← / →', '灯箱中切换上一张 / 下一张'], ['Esc', '逐级返回：弹层 → 灯箱 → 批量 → 回收站'],
+      ['← / →', '灯箱中切换上一张 / 下一张'], ['+ / - / R', '灯箱中放大 / 缩小 / 适应窗口'],
+      ['滚轮 / 双击 / 拖动', '灯箱中缩放细节；放大后拖动平移；双击放大或还原'], ['Esc', '逐级返回：弹层 → 灯箱 → 批量 → 回收站'],
       ['?', '打开本快捷键说明'],
     ];
     for (const [k, desc] of rows) {
@@ -239,7 +240,7 @@ function showShortcutsHelp() {
 function bindEvents() {
   initConfirm();
   initBatch({ render: () => { renderLoadedFiles(); updateBatchUI(); }, loadImages, updateRecycleCount, openImage });
-  initLightbox({ loadImages: (opts) => loadImages(opts), updateRecycleCount });
+  initLightbox({ loadImages: (opts) => loadImages(opts), reloadImagesPreservingCount: (minCount) => reloadImagesPreservingCount(minCount), updateRecycleCount });
   initFilters({ loadImages });
   initSearchController({ handleCardClick, updateBatchUI });
   initInspector({ onMetaChanged: () => { renderLoadedSoft(); } });
@@ -321,7 +322,9 @@ function bindEvents() {
   elements.restoreBtn.addEventListener('click', () => { void restoreFile(); });
   elements.purgeBtn.addEventListener('click', () => { void purgeFile(); });
   elements.closeBtn.addEventListener('click', hideLightbox);
-  elements.lightbox.addEventListener('click', (e) => { if (e.target === elements.lightbox) hideLightbox(); });
+  elements.lightbox.addEventListener('click', (e) => {
+    if (e.target === elements.lightbox || (e.target === elements.lbStage && !wasLightboxDrag())) hideLightbox();
+  });
   elements.prevBtn.addEventListener('click', () => moveSelection(-1));
   elements.nextBtn.addEventListener('click', () => moveSelection(1));
   elements.copyPosBtn.addEventListener('click', () => { void copyText(elements.lbPos.textContent, '正向提示词'); });
@@ -369,6 +372,11 @@ function bindEvents() {
     if (!document.getElementById('shortcutsModal').hidden) return;
 
     const key = e.key.toLowerCase();
+    if (!elements.lightbox.hidden && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomLightboxIn(); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomLightboxOut(); return; }
+      if (key === 'r') { e.preventDefault(); fitLightbox(); return; }
+    }
     if (key === 'q') { setFocusMode(!state.focusMode); return; }
     if (e.key === 'ArrowLeft' && !elements.lightbox.hidden) { moveSelection(-1); return; }
     if (e.key === 'ArrowRight' && !elements.lightbox.hidden) { moveSelection(1); return; }

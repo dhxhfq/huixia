@@ -1,0 +1,215 @@
+// 灯箱缩放与单张移出后连续浏览 UI 回归
+// 用法：node tests/ui_lightbox_test.mjs（需先以 --remote-debugging-port=9333 启动绘匣）
+import { resetUi } from './ui_reset.mjs';
+const list = await (await fetch(`http://127.0.0.1:${process.env.HUIXIA_DEBUG_PORT || 9333}/json/list`)).json();
+const page = list.find(t => t.type === 'page' && (t.url || '').includes('gallery'));
+if (!page) { console.error('NO_PAGE_TARGET', JSON.stringify(list)); process.exit(1); }
+
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+let seq = 0;
+const pending = new Map();
+const jsErrors = [];
+ws.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data.toString());
+  if (msg.method === 'Runtime.exceptionThrown') jsErrors.push(msg.params.exceptionDetails?.exception?.description || msg.params.exceptionDetails?.text);
+  if (msg.id && pending.has(msg.id)) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);
+  }
+};
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+function send(method, params = {}) {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout ' + method)); } }, 40000);
+    pending.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+  });
+}
+async function evalJs(expression) {
+  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error('JS exception: ' + JSON.stringify(r.exceptionDetails));
+  return r.result.value;
+}
+
+await send('Runtime.enable');
+await send('Page.enable');
+await resetUi(send, evalJs);
+
+let results = {};
+try {
+  // 1. 灯箱缩放：滚轮 / 按钮 / 双击 / 键盘 / 1:1 / 切图复位
+  results.zoom = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const norm = (el) => (el?.textContent || '').replace(/\\s+/g, '');
+    const scaleOf = () => {
+      const t = document.getElementById('lbImg').style.transform || '';
+      const m = t.match(/scale\\(([0-9.]+)\\)/);
+      return m ? Number(m[1]) : 1;
+    };
+    const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    document.querySelector('#grid [data-fullpath]').click();
+    await sleep(800);
+    const img = document.getElementById('lbImg');
+    const stage = document.getElementById('lbStage');
+    const initial = {
+      open: !document.getElementById('lightbox').hidden,
+      stage: !!stage,
+      bar: !!document.getElementById('lbZoomBar'),
+      label: norm(document.getElementById('lbZoomLabel')),
+      scale: scaleOf(),
+      outDisabled: document.getElementById('zoomOutBtn').disabled,
+      fitDisabled: document.getElementById('zoomFitBtn').disabled,
+      actualDisabled: document.getElementById('zoomActualBtn').disabled,
+      natural: [img.naturalWidth, img.naturalHeight],
+    };
+    const r = stage.getBoundingClientRect();
+    stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+    await sleep(80);
+    const afterWheel = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), outDisabled: document.getElementById('zoomOutBtn').disabled, fitDisabled: document.getElementById('zoomFitBtn').disabled };
+    document.getElementById('zoomInBtn').click();
+    await sleep(80);
+    const afterBtnIn = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    document.getElementById('zoomOutBtn').click();
+    await sleep(80);
+    const afterBtnOut = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    await sleep(100);
+    const afterDblFit = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), fitDisabled: document.getElementById('zoomFitBtn').disabled };
+    img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    await sleep(100);
+    const afterDblZoom = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    key('+');
+    await sleep(80);
+    const afterPlus = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    key('-');
+    await sleep(80);
+    const afterMinus = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    document.getElementById('zoomActualBtn').click();
+    await sleep(100);
+    const afterActual = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), transform: img.style.transform || '' };
+    key('r');
+    await sleep(60);
+    img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    await sleep(100);
+    const beforeNext = { scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')) };
+    key('ArrowRight');
+    await sleep(700);
+    const afterNext = { title: norm(document.getElementById('lbTitle')), scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), transform: img.style.transform || '' };
+    return { initial, afterWheel, afterBtnIn, afterBtnOut, afterDblFit, afterDblZoom, afterPlus, afterMinus, afterActual, beforeNext, afterNext };
+  })()`);
+
+  // 2. 单张移到回收站：保持灯箱并跳到下一张；回收站单张恢复：连续浏览并在空列表时关闭
+  results.sequence = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const norm = (el) => (el?.textContent || '').replace(/\\s+/g, '');
+    const total = async () => (await (await fetch('/infinite_image_browsing/api/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: 1, offset: 0 }),
+    })).json()).total;
+    const waitFor = async (fn, ms = 7000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch {} await sleep(150); }
+      return false;
+    };
+    const scaleOf = () => {
+      const t = document.getElementById('lbImg').style.transform || '';
+      const m = t.match(/scale\\(([0-9.]+)\\)/);
+      return m ? Number(m[1]) : 1;
+    };
+    const confirm = async (label) => {
+      await sleep(140);
+      const title = norm(document.getElementById('confirmTitle'));
+      const open = !document.getElementById('confirmDialog').hidden;
+      document.getElementById('confirmOkBtn').click();
+      return { title, open };
+    };
+    if (!document.getElementById('lightbox').hidden) { document.getElementById('closeBtn').click(); await sleep(200); }
+    document.querySelector('#grid [data-fullpath]').click();
+    await sleep(800);
+    const first = norm(document.getElementById('lbTitle'));
+    // 当前在第一张（fixture_219）；先放大，验证跳转后缩放复位
+    document.getElementById('zoomInBtn').click();
+    await sleep(80);
+    const zoomBeforeDelete = scaleOf();
+    document.getElementById('toRecycleBtn').click();
+    const c1 = await confirm();
+    const moved1 = await waitFor(async () => (await total()) === 219 && norm(document.getElementById('lbTitle')) !== first);
+    await sleep(400);
+    const after1 = {
+      moved: moved1, open: !document.getElementById('lightbox').hidden, title: norm(document.getElementById('lbTitle')),
+      scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), recycleCount: norm(document.getElementById('recycleCount')),
+      stat: norm(document.getElementById('stat')), toast: norm(document.getElementById('toast')),
+    };
+    document.getElementById('toRecycleBtn').click();
+    const c2 = await confirm();
+    const moved2 = await waitFor(async () => (await total()) === 218 && norm(document.getElementById('lbTitle')) !== after1.title);
+    await sleep(400);
+    const after2 = {
+      moved: moved2, open: !document.getElementById('lightbox').hidden, title: norm(document.getElementById('lbTitle')),
+      recycleCount: norm(document.getElementById('recycleCount')), stat: norm(document.getElementById('stat')),
+    };
+    // 关闭灯箱，进入回收站；单张恢复应保持灯箱并显示下一张回收站图片，最后一张恢复后列表为空才关闭
+    document.getElementById('closeBtn').click();
+    await sleep(200);
+    document.querySelector('#sideNav [data-view="recycle"]').click();
+    await sleep(800);
+    const recycleCards = document.querySelectorAll('#grid [data-fullpath]').length;
+    document.querySelector('#grid [data-fullpath]').click();
+    await sleep(700);
+    const recycleFirstTitle = norm(document.getElementById('lbTitle'));
+    const recycleOpen1 = !document.getElementById('lightbox').hidden;
+    document.getElementById('restoreBtn').click();
+    const c3 = await confirm();
+    const restored1 = await waitFor(async () => (await total()) === 219 && norm(document.getElementById('lbTitle')) !== recycleFirstTitle && !document.getElementById('lightbox').hidden);
+    await sleep(500);
+    const afterRestore1 = {
+      restored: restored1, open: !document.getElementById('lightbox').hidden, title: norm(document.getElementById('lbTitle')),
+      recycleCount: norm(document.getElementById('recycleCount')),
+    };
+    document.getElementById('restoreBtn').click();
+    const c4 = await confirm();
+    const restored2 = await waitFor(async () => (await total()) === 220);
+    await sleep(500);
+    const afterRestore2 = { restored: restored2, open: !document.getElementById('lightbox').hidden, hidden: document.getElementById('lightbox').hidden, recycleCount: norm(document.getElementById('recycleCount')) };
+    document.querySelector('#sideNav [data-view="album"]').click();
+    await sleep(800);
+    return {
+      first, zoomBeforeDelete, c1, after1, c2, after2,
+      recycleCards, recycleOpen1, recycleFirstTitle, c3, afterRestore1, c4, afterRestore2,
+      albumCards: document.querySelectorAll('#grid [data-fullpath]').length, total: await total(),
+    };
+  })()`);
+} catch (error) {
+  console.error('TEST ERROR:', error.message);
+  results.error = error.message;
+}
+
+console.log(JSON.stringify({ results, jsErrors }, null, 2));
+ws.close();
+const z = results.zoom || {};
+const s = results.sequence || {};
+const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.label === '100%' && z.initial.scale === 1
+  && z.initial.outDisabled && z.initial.fitDisabled && z.initial.actualDisabled
+  && z.afterWheel?.scale > 1.4 && z.afterWheel.label !== '100%' && !z.afterWheel.outDisabled && !z.afterWheel.fitDisabled
+  && z.afterBtnIn?.scale > z.afterWheel.scale && z.afterBtnOut?.scale < z.afterBtnIn.scale
+  && z.afterDblFit?.scale === 1 && z.afterDblFit.label === '100%' && z.afterDblFit.fitDisabled
+  && z.afterDblZoom?.scale > 2 && z.afterPlus?.scale > z.afterDblZoom.scale && z.afterMinus?.scale < z.afterPlus.scale
+  && z.afterActual?.scale === 1 && z.afterActual.label === '100%' && z.afterActual.transform === ''
+  && z.beforeNext?.scale > 1 && z.afterNext?.title === 'huixia_fixture_218.png' && z.afterNext.scale === 1 && z.afterNext.label === '100%' && z.afterNext.transform === '';
+const sOk = s.first === 'huixia_fixture_219.png' && s.zoomBeforeDelete > 1
+  && s.c1?.open && s.c1.title === '移到回收站'
+  && s.after1?.moved && s.after1.open && s.after1.title === 'huixia_fixture_218.png' && s.after1.scale === 1 && s.after1.label === '100%'
+  && s.after1.recycleCount === '1' && s.after1.toast.includes('已移到回收站') && s.after1.stat.includes('共219张')
+  && s.c2?.open && s.c2.title === '移到回收站'
+  && s.after2?.moved && s.after2.open && s.after2.title === 'huixia_fixture_217.png' && s.after2.recycleCount === '2'
+  && s.recycleCards === 2 && s.recycleOpen1 && s.c3?.open && s.c3.title === '恢复原位置'
+  && s.afterRestore1?.restored && s.afterRestore1.open && s.c4?.open && s.c4.title === '恢复原位置'
+  && s.afterRestore2?.restored && s.afterRestore2.hidden && s.afterRestore2.recycleCount === '0'
+  && s.albumCards > 0 && s.total === 220;
+if (!results.error && zOk && sOk && jsErrors.length === 0) {
+  console.log('UI LIGHTBOX TEST PASS');
+  process.exit(0);
+}
+console.error('UI LIGHTBOX TEST FAILED', { zOk, sOk });
+process.exit(1);

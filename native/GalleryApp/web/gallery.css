@@ -25,3 +25,23 @@ input,select,.button{min-height:36px;padding:7px 10px;border:1px solid var(--bor
 .lightbox-close,.lightbox-nav{position:fixed;z-index:60;border:1px solid rgb(255 255 255 / 35%);background:rgb(20 24 34 / 65%);color:#fff;cursor:pointer;user-select:none;-webkit-user-select:none}.lightbox-close{top:16px;right:20px;width:42px;height:42px;border-radius:50%;font-size:26px}.lightbox-nav{top:50%;width:44px;height:64px;border-radius:10px;font-size:22px}.lightbox-prev{left:12px}.lightbox-next{right:12px}.toast{position:fixed;z-index:80;bottom:18px;left:50%;max-width:80vw;padding:10px 16px;transform:translateX(-50%);border-radius:8px;background:var(--text);color:#fff}.confirm-backdrop{position:fixed;z-index:90;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgb(15 18 26 / 65%)}.confirm-box{width:min(440px,100%);padding:20px;border-radius:12px;background:var(--panel-bg);box-shadow:0 12px 40px rgb(0 0 0 / 25%)}.confirm-box h3{margin:0 0 10px;font-size:16px}.confirm-box p{margin:0;color:var(--muted);font-size:14px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}.confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 @media(max-width:900px){.lightbox{flex-direction:column;align-items:center;justify-content:flex-start;overflow-x:hidden;overflow-y:auto;padding:56px 12px 20px;gap:14px}.lightbox-image{flex:0 0 auto;max-width:100%;max-height:50vh}.detail-panel{flex:0 0 auto;width:100%;max-width:720px;max-height:none;overflow:visible}.detail-body{max-height:26vh}.lightbox-nav{top:calc(56px + 25vh);bottom:auto}}
 @media(max-width:620px){.toolbar{gap:8px;padding:10px 12px}.toolbar h1{width:calc(100% - 110px)}.toolbar-spacer{display:none}.search-label,.scope-label{margin-left:2px}input{min-width:0;flex:1 1 170px}.toolbar select#tagType,.toolbar select#tagValue,.toolbar select#loraType{max-width:none;flex:1 1 130px}.page-content{padding:12px}.image-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}}
+
+/* 灯箱缩放与平移 */
+.lightbox-stage { position: relative; flex: 1 1 auto; min-width: 0; max-width: 72vw; height: 88vh; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: rgba(8, 10, 14, .35); touch-action: none; }
+.lightbox-stage.can-pan { cursor: grab; }
+.lightbox-stage.is-dragging { cursor: grabbing; }
+.lightbox-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 8px; background: transparent; object-fit: contain; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; transform-origin: center center; will-change: transform; }
+.lightbox-zoom-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(18, 22, 30, .82); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); backdrop-filter: blur(8px); color: #fff; user-select: none; }
+.lightbox-zoom-btn { min-width: 30px; height: 28px; padding: 0 8px; border: none; border-radius: 999px; background: transparent; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.lightbox-zoom-btn.lightbox-zoom-text { font-size: 12px; padding: 0 10px; }
+.lightbox-zoom-btn:hover:not(:disabled), .lightbox-zoom-btn:focus-visible { background: rgba(255, 255, 255, .18); outline: none; }
+.lightbox-zoom-btn:disabled { opacity: .35; cursor: default; }
+.lightbox-zoom-label { min-width: 46px; padding: 0 4px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .9); }
+@media (max-width: 900px) {
+  .lightbox-stage { flex: 0 0 auto; width: 100%; max-width: 100%; height: 50vh; }
+  .lightbox-image { max-width: 100%; max-height: 100%; }
+  .lightbox-zoom-bar { bottom: 8px; }
+}
+.lightbox-stage.can-pan { cursor: default; }
+.lightbox-stage.can-pan .lightbox-image { cursor: grab; }
+.lightbox-stage.is-dragging .lightbox-image { cursor: grabbing; }
