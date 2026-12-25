@@ -2,11 +2,12 @@ import { getPrefs, getScanDirs, getVersion, listRecycleFiles, openImageFile, ope
 import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, renderTagValues, setBatchSelection, setFavoriteOnly, setGroupByLora, setLoading, setMode, setRecycleCount, showError, showToast, trapFocus, updateSelection } from './view.js';
 import { refreshOriginMap, state, uiHooks } from './state.js';
 import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
-import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
+import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, enterBatchModePreserve, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
 import { copyText, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent } from './lightbox.js';
 import { initSearchController, loadImages, clearAllFilters, addTagCondition, updatePagerUI, renderLoadedFiles, probeTotal, reloadImagesPreservingCount } from './search_controller.js';
 import { initSidebar, loadFolderTree, loadCollectionsList, renderSideStatusList, highlightSideNav } from './sidebar.js';
 import { initBatchExtra } from './batch_extra.js';
+import { initContextMenu } from './context_menu.js';
 import { initInspector } from './inspector.js';
 import { applySavedTheme, initSettings, openSettingsDialog, updateThemeButtonText } from './settings.js';
 import { openCustomModal } from './modal.js';
@@ -35,24 +36,28 @@ function updateBatchUI() {
 function handleCardClick(index, ev) {
   const isInputClick = ev?.target?.tagName === 'INPUT';
   if (isInputClick && !state.batchMode) {
-    toggleBatchMode(true);
+    enterBatchModePreserve();
     toggleSelection(index);
     lastClickedIndex = index;
     return;
   }
-  if (ev?.shiftKey && lastClickedIndex !== null && state.files.length) {
-    const [a, b] = index < lastClickedIndex ? [index, lastClickedIndex] : [lastClickedIndex, index];
+  if (ev?.shiftKey && state.files.length) {
+    if (!state.batchMode) enterBatchModePreserve();
+    const anchor = (lastClickedIndex !== null && state.files[lastClickedIndex]) ? lastClickedIndex : index;
+    const [a, b] = index < anchor ? [index, anchor] : [anchor, index];
     for (let i = a; i <= b; i++) if (state.files[i]) state.selectedPaths.add(state.files[i].fullpath);
     updateSelection(state.selectedPaths);
     updateBatchUI();
-    if (!state.batchMode) elements.batchStat.textContent = `已框选 ${state.selectedPaths.size} 张（可点「批量选择」操作）`;
+    lastClickedIndex = index;
     return;
   }
   if (state.batchMode || ev?.ctrlKey || ev?.metaKey) {
+    if (!state.batchMode) enterBatchModePreserve();
     toggleSelection(index);
     lastClickedIndex = index;
     return;
   }
+  lastClickedIndex = index;
   void openImage(index);
 }
 
@@ -219,7 +224,8 @@ function showShortcutsHelp() {
     const rows = [
       ['Q', '专注模式（隐藏侧栏与文字，纯图浏览）'], ['F', '收藏当前打开或选中的图片'],
       ['1 / 2 / 3 / 4 / 5', '设为：精选通过 / 淘汰 / 待审稿 / 待定 / 待精修'], ['0', '清除工作流状态'],
-      ['Ctrl + A', '进入批量并全选已加载（再按取消）'], ['Ctrl / Shift + 点击', '多选 / 连续范围选择'],
+      ['Ctrl + A', '进入批量并全选已加载（再按取消）'], ['Ctrl / Shift + 点击', '多选 / 连续范围选择（自动进入多选）'],
+      ['右键图片', '打开操作菜单：收藏 / 状态 / 多选 / 移到回收站'],
       ['← / →', '灯箱中切换上一张 / 下一张'], ['Esc', '逐级返回：弹层 → 灯箱 → 批量 → 回收站'],
       ['?', '打开本快捷键说明'],
     ];
@@ -241,6 +247,7 @@ function bindEvents() {
   initComfyUiModule();
   initSidebar({ switchView, loadImages });
   initBatchExtra({ loadImages, exitBatch: exitBatchMode, refreshSidebar: () => { void loadCollectionsList(); } });
+  initContextMenu({ openImage: (index) => openImage(index), loadImages: (opts) => loadImages(opts) });
   initCompareModule();
   initWorkflowUiModule({ switchView, loadImages });
 

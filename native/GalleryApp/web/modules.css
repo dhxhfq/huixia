@@ -71,3 +71,22 @@ body.dark .badge.ok { background: #1b3626; color: #7ad9a0; border-color: #2b5b3d
 .empty-panel { text-align: center; color: var(--muted); padding: 48px 16px; font-size: 14px; line-height: 1.8; }
 .cluster-heading-actions { display: inline-flex; gap: 8px; margin-left: 10px; vertical-align: middle; }
 .cluster-heading-actions .button { font-size:12px; padding: 2px 8px; }
+
+/* 图片右键菜单（网格 / 列表共用） */
+.ctx-menu { position: fixed; z-index: 5000; min-width: 210px; max-width: 320px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); font-size: 14px; color: var(--text); }
+body.dark .ctx-menu { box-shadow: 0 12px 34px rgba(0, 0, 0, .55); }
+.ctx-header { padding: 6px 10px 8px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; border: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: left; padding: 8px 10px; border-radius: 6px; cursor: pointer; position: relative; }
+.ctx-item:hover, .ctx-item:focus-visible, .ctx-has-sub.open { background: var(--accent-soft); color: var(--accent); outline: none; }
+.ctx-item:disabled { opacity: .45; cursor: default; }
+.ctx-item.danger { color: #c0392b; }
+body.dark .ctx-item.danger { color: #ff8a80; }
+.ctx-item.danger:hover, .ctx-item.danger:focus-visible { background: #fdecea; color: #a5281b; }
+body.dark .ctx-item.danger:hover, body.dark .ctx-item.danger:focus-visible { background: #4a2320; color: #ffb4ab; }
+.ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-arrow { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.ctx-sep { height: 1px; margin: 5px 4px; background: var(--border); }
+.ctx-submenu { display: none; position: absolute; left: calc(100% + 4px); top: -6px; z-index: 5010; min-width: 170px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
+body.dark .ctx-submenu { box-shadow: 0 12px 34px rgba(0, 0, 0, .55); }
+.ctx-has-sub.open > .ctx-submenu, .ctx-has-sub:hover > .ctx-submenu, .ctx-has-sub:focus-within > .ctx-submenu { display: block; }
+.ctx-submenu-left .ctx-submenu { left: auto; right: calc(100% + 4px); }

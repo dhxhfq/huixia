@@ -49,6 +49,7 @@
     <EmbeddedResource Include="web\js\search_controller.js" LogicalName="GalleryWeb.js.search_controller.js" />
     <EmbeddedResource Include="web\js\sidebar.js" LogicalName="GalleryWeb.js.sidebar.js" />
     <EmbeddedResource Include="web\js\batch_extra.js" LogicalName="GalleryWeb.js.batch_extra.js" />
+    <EmbeddedResource Include="web\js\context_menu.js" LogicalName="GalleryWeb.js.context_menu.js" />
     <EmbeddedResource Include="web\js\settings.js" LogicalName="GalleryWeb.js.settings.js" />
     <EmbeddedResource Include="web\js\inspector.js" LogicalName="GalleryWeb.js.inspector.js" />
     <EmbeddedResource Include="web\app-shell.css" LogicalName="GalleryWeb.app-shell.css" />

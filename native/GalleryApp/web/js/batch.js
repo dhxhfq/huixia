@@ -28,7 +28,8 @@ export function toggleSelection(index) {
   syncSelection();
 }
 
-function selectedFiles() {
+function selectedFiles(override = null) {
+  if (Array.isArray(override) && override.length) return override;
   return state.files.filter((file) => state.selectedPaths.has(file.fullpath));
 }
 
@@ -42,6 +43,15 @@ export function toggleBatchMode(active) {
   state.batchMode = active;
   state.selectedPaths.clear();
   if (active) hideLightbox();
+  updateBatchUI();
+  h.render();
+}
+
+// 进入批量但保留已有选择（Ctrl / Shift 点击、复选框、右键「选中」时使用）
+export function enterBatchModePreserve() {
+  if (state.batchMode) return;
+  state.batchMode = true;
+  hideLightbox();
   updateBatchUI();
   h.render();
 }
@@ -73,8 +83,8 @@ function failedNameSet(errors) {
   return new Set((errors || []).map((msg) => String(msg).split('：')[0]));
 }
 
-export async function batchMoveToRecycle() {
-  const files = selectedFiles();
+export async function batchMoveToRecycle(filesOverride = null) {
+  const files = selectedFiles(filesOverride);
   if (!files.length) return;
   const paths = files.map((file) => file.fullpath);
   if (!await askConfirm(`确定把选中的 ${files.length} 张图片移到回收站吗？\n之后可在回收站中逐张或批量恢复原位置。`, '批量移到回收站', `移到回收站（${files.length}）`)) return;
@@ -103,8 +113,8 @@ export async function batchMoveToRecycle() {
   }
 }
 
-export async function batchRestore() {
-  const files = selectedFiles();
+export async function batchRestore(filesOverride = null) {
+  const files = selectedFiles(filesOverride);
   if (!files.length) return;
   await refreshOriginMap();
   const origin = getOriginMap();
@@ -159,8 +169,8 @@ export async function batchRestore() {
   }
 }
 
-export async function batchPurge() {
-  const files = selectedFiles();
+export async function batchPurge(filesOverride = null) {
+  const files = selectedFiles(filesOverride);
   if (!files.length) return;
   if (!await askConfirm(`永久删除选中的 ${files.length} 张图片？此操作不可恢复。`, '批量永久删除', '下一步')) return;
   if (!await askConfirm(`再次确认：真的要从磁盘永久删除这 ${files.length} 张图片吗？`, '再次确认', `永久删除（${files.length}）`)) return;

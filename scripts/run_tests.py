@@ -250,6 +250,7 @@ def main() -> int:
             time.sleep(1.0)
             ui_tests = [
                 "ui_smoke.mjs",
+                "ui_context_menu_test.mjs",
                 "ui_shell_test.mjs",
                 "ui_recipe_test.mjs",
                 "ui_compare_test.mjs",
