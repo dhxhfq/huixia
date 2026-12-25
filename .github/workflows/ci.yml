@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pillow
+
+      - name: Build single-file exe
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: Backend self-contained regression
+        shell: pwsh
+        run: python scripts/run_tests.py --skip-ui
+
+      - name: Check frontend JS syntax
+        shell: pwsh
+        run: Get-ChildItem native/GalleryApp/web/js/*.js | ForEach-Object { node --check $_.FullName }
+
+      - name: Check Python syntax
+        shell: pwsh
+        run: python -m py_compile native/test_common.py native/test_native_api.py native/test_library_api.py native/test_workflow_api.py native/test_p0_p1.py native/test_comfy_api.py scripts/run_tests.py

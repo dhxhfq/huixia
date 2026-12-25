@@ -1,0 +1,185 @@
+import { deleteCollection, getCollections, getFolders, updateCollection } from './api.js';
+import { state } from './state.js';
+import { h, clear } from './dom.js';
+import { askConfirm, elements, showToast, STATUS_META, statusLabel } from './view.js';
+import { showFormModal } from './modal.js';
+
+const expandedPaths = new Set();
+let hOut = { switchView: () => {}, loadImages: () => {} };
+
+export function initSidebar(hooks) {
+  hOut = { ...hOut, ...hooks };
+  for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
+    btn.addEventListener('click', () => hOut.switchView(btn.dataset.view));
+  }
+  document.getElementById('clearFolderBtn')?.addEventListener('click', () => {
+    state.folder = '';
+    hOut.loadImages();
+    void loadFolderTree();
+  });
+  document.getElementById('refreshFoldersBtn')?.addEventListener('click', () => { void loadFolderTree(); void loadCollectionsList(); });
+  document.getElementById('clearStatusSideBtn')?.addEventListener('click', () => { state.statuses = []; if (window.__refreshFilterWidgets) window.__refreshFilterWidgets(); void hOut.loadImages(); renderSideStatusList(); });
+  document.getElementById('newCollectionBtn')?.addEventListener('click', () => { void createCollectionFlow(); });
+}
+
+export function highlightSideNav() {
+  for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
+    const v = btn.dataset.view;
+    const active = v === state.view || (v === 'status' && state.statuses?.length > 0 && state.view === 'album');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function baseName(p) {
+  const parts = String(p).replace(/[\\/]+$/, '').split(/[\\/]/);
+  return parts[parts.length - 1] || p;
+}
+
+export async function loadFolderTree() {
+  const host = elements.folderTree;
+  if (!host) return;
+  try {
+    const data = await getFolders();
+    clear(host);
+    const roots = state.boundDirs || [];
+    if (expandedPaths.size === 0) for (const r of roots) expandedPaths.add(r.replace(/[\\/]+$/, ''));
+
+    const rootNodes = new Map();
+    for (const r of roots) rootNodes.set(r.replace(/[\\/]+$/, ''), { path: r.replace(/[\\/]+$/, ''), label: baseName(r), children: new Map(), total: 0 });
+
+    for (const row of data.folders || []) {
+      const f = String(row.path).replace(/[\\/]+$/, '');
+      let matchedRoot = null;
+      for (const [rp] of rootNodes) {
+        if (f.toLowerCase() === rp.toLowerCase() || f.toLowerCase().startsWith(rp.toLowerCase() + '\\')) { matchedRoot = rp; break; }
+      }
+      if (!matchedRoot) continue;
+      let node = rootNodes.get(matchedRoot);
+      node.total += row.count;
+      const rel = f.length > matchedRoot.length ? f.slice(matchedRoot.length + 1) : '';
+      if (!rel) continue;
+      let curPath = matchedRoot;
+      for (const seg of rel.split('\\')) {
+        curPath = curPath + '\\' + seg;
+        if (!node.children.has(seg)) node.children.set(seg, { path: curPath, label: seg, children: new Map(), total: 0 });
+        node = node.children.get(seg);
+        node.total += row.count;
+      }
+    }
+
+    const renderNode = (node, depth) => {
+      const hasKids = node.children.size > 0;
+      const isOpen = expandedPaths.has(node.path);
+      const selected = state.folder && state.folder.toLowerCase() === node.path.toLowerCase();
+      const row = h('div', { class: `tree-node${selected ? ' selected' : ''}`, style: `padding-left:${Math.min(depth * 12, 48)}px;` },
+        h('button', { class: 'tree-toggle', text: hasKids ? (isOpen ? '▾' : '▸') : '·', on: { click: () => { if (!hasKids) return; if (expandedPaths.has(node.path)) expandedPaths.delete(node.path); else expandedPaths.add(node.path); void loadFolderTree(); } } }),
+        h('button', { class: 'tree-label', text: node.label, title: node.path, on: { click: () => selectFolder(node.path) } }),
+        h('span', { class: 'count-pill', text: String(node.total) }));
+      host.appendChild(row);
+      if (hasKids && isOpen) {
+        for (const child of [...node.children.values()].sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'))) renderNode(child, depth + 1);
+      }
+    };
+
+    for (const root of rootNodes.values()) renderNode(root, 0);
+  } catch (e) {
+    clear(host);
+    host.appendChild(h('div', { class: 'module-card-meta', text: '目录读取失败：' + e.message }));
+  }
+}
+
+function selectFolder(path) {
+  state.folder = path;
+  state.collectionId = null;
+  state.collectionName = '';
+  hOut.switchView('album', { keepFilters: true });
+  void loadFolderTree();
+}
+
+export async function loadCollectionsList() {
+  const host = elements.collectionList;
+  if (!host) return;
+  try {
+    const data = await getCollections();
+    clear(host);
+    if (!(data.collections || []).length) {
+      host.appendChild(h('div', { class: 'module-card-meta', style: 'padding:2px 8px;', text: '还没有相册，点右上「＋新建」创建' }));
+      return;
+    }
+    for (const c of data.collections) {
+      const selected = state.collectionId === c.id;
+      const row = h('div', { class: `col-item${selected ? ' selected' : ''}` },
+        h('span', { style: 'width:16px;text-align:center;flex-shrink:0;font-size:12px;', text: '📁' }),
+        h('button', { class: 'col-label', text: c.name, title: c.note || c.name, on: { click: () => { state.collectionId = c.id; state.collectionName = c.name; state.folder = ''; hOut.switchView('album', { keepFilters: true }); } } }),
+        h('span', { class: 'count-pill', text: String(c.count) }),
+        h('button', { class: 'col-action', title: '重命名/编辑说明', text: '✎', on: { click: (e) => { e.stopPropagation(); void editCollectionFlow(c); } } }),
+        h('button', { class: 'col-action', title: '删除虚拟相册', text: '×', on: { click: (e) => { e.stopPropagation(); void removeCollectionFlow(c); } } }));
+      host.appendChild(row);
+    }
+  } catch (e) {
+    clear(host);
+    host.appendChild(h('div', { class: 'module-card-meta', text: e.message }));
+  }
+}
+
+export async function createCollectionFlow() {
+  const values = await showFormModal({
+    title: '新建虚拟相册',
+    extraNote: '虚拟相册只在数据库里记录归集关系，不会移动或复制磁盘上的原图文件。',
+    fields: [
+      { name: 'name', label: '相册名称', value: '', placeholder: '例如：古风精选待修' },
+      { name: 'note', label: '说明（可选）', type: 'textarea', value: '', placeholder: '给这组图片写点备注' },
+    ],
+    validate: (v) => (v.name.trim() ? '' : '相册名称不能为空'),
+  });
+  if (!values) return;
+  try {
+    const r = await import('./api.js').then((m) => m.createCollection(values.name.trim(), values.note));
+    showToast('虚拟相册已创建');
+    state.collectionId = r.id; state.collectionName = values.name.trim();
+    await loadCollectionsList();
+    hOut.switchView('album', { keepFilters: true });
+  } catch (e) { showToast('创建失败：' + e.message); }
+}
+
+async function editCollectionFlow(c) {
+  const values = await showFormModal({
+    title: '编辑虚拟相册',
+    fields: [
+      { name: 'name', label: '相册名称', value: c.name },
+      { name: 'note', label: '说明', type: 'textarea', value: c.note },
+    ],
+    validate: (v) => (v.name.trim() ? '' : '相册名称不能为空'),
+  });
+  if (!values) return;
+  try {
+    await updateCollection(c.id, values.name.trim(), values.note);
+    if (state.collectionId === c.id) state.collectionName = values.name.trim();
+    await loadCollectionsList();
+  } catch (e) { showToast('保存失败：' + e.message); }
+}
+
+async function removeCollectionFlow(c) {
+  if (!await askConfirm(`删除虚拟相册「${c.name}」？\n仅删除归集关系，不会删除磁盘上的任何图片。`, '删除虚拟相册', '删除')) return;
+  try {
+    await deleteCollection(c.id);
+    if (state.collectionId === c.id) { state.collectionId = null; state.collectionName = ''; }
+    showToast('虚拟相册已删除（图片文件未动）');
+    await loadCollectionsList();
+    void hOut.loadImages();
+  } catch (e) { showToast('删除失败：' + e.message); }
+}
+
+export function renderSideStatusList() {
+  const host = elements.sideStatusList;
+  if (!host) return;
+  clear(host);
+  for (const s of STATUS_META.filter((x) => x.id > 0)) {
+    const active = state.statuses.length === 1 && state.statuses[0] === s.id;
+    host.appendChild(h('button', {
+      class: `nav-item${active ? ' active' : ''}`, style: 'padding:5px 8px;font-size:13px;',
+      on: { click: () => { state.statuses = [s.id]; if (window.__refreshFilterWidgets) window.__refreshFilterWidgets(); hOut.switchView('status', { keepFilters: true }); } },
+    }, h('span', null, h('span', { class: 'status-swatch', style: `background:${s.color}` }), statusLabel(s.id))));
+  }
+}

@@ -1,0 +1,452 @@
+import { getPrefs, getScanDirs, getVersion, listRecycleFiles, openImageFile, openImageFolder, savePrefs, thumbnailUrl, updateImageData, batchUserTags, batchFavorites, saveAssetMeta } from './api.js';
+import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, renderTagValues, setBatchSelection, setFavoriteOnly, setGroupByLora, setLoading, setMode, setRecycleCount, showError, showToast, trapFocus, updateSelection } from './view.js';
+import { refreshOriginMap, state, uiHooks } from './state.js';
+import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
+import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
+import { copyText, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent } from './lightbox.js';
+import { initSearchController, loadImages, clearAllFilters, addTagCondition, updatePagerUI, renderLoadedFiles, probeTotal, reloadImagesPreservingCount } from './search_controller.js';
+import { initSidebar, loadFolderTree, loadCollectionsList, renderSideStatusList, highlightSideNav } from './sidebar.js';
+import { initBatchExtra } from './batch_extra.js';
+import { initInspector } from './inspector.js';
+import { applySavedTheme, initSettings, openSettingsDialog, updateThemeButtonText } from './settings.js';
+import { openCustomModal } from './modal.js';
+import { h } from './dom.js';
+import { initLoraModule, loadLorasView } from './loras.js';
+import { initAnalyticsModule, loadAnalyticsView } from './analytics.js';
+import { initRecipeModule, loadRecipesView, saveCurrentImageAsRecipe } from './recipes.js';
+import { initCompareModule } from './compare.js';
+import { initWorkflowUiModule } from './workflow_ui.js';
+import { initComfyUiModule, mountComfySettings } from './comfy_ui.js';
+
+const VIEW_TITLES = {
+  album: '全部图片', favorite: '♥ 收藏夹', status: '状态筛选', recycle: '回收站',
+  loras: 'LoRA 库', recipes: '配方与提示词库', analytics: '使用统计',
+};
+const viewLoaders = {};
+export function registerViewLoader(name, fn) { viewLoaders[name] = fn; }
+
+let lastClickedIndex = null;
+let autoSyncBusy = false;
+
+function updateBatchUI() {
+  setBatchSelection(state.selectedPaths.size, state.files.length);
+}
+
+function handleCardClick(index, ev) {
+  const isInputClick = ev?.target?.tagName === 'INPUT';
+  if (isInputClick && !state.batchMode) {
+    toggleBatchMode(true);
+    toggleSelection(index);
+    lastClickedIndex = index;
+    return;
+  }
+  if (ev?.shiftKey && lastClickedIndex !== null && state.files.length) {
+    const [a, b] = index < lastClickedIndex ? [index, lastClickedIndex] : [lastClickedIndex, index];
+    for (let i = a; i <= b; i++) if (state.files[i]) state.selectedPaths.add(state.files[i].fullpath);
+    updateSelection(state.selectedPaths);
+    updateBatchUI();
+    if (!state.batchMode) elements.batchStat.textContent = `已框选 ${state.selectedPaths.size} 张（可点「批量选择」操作）`;
+    return;
+  }
+  if (state.batchMode || ev?.ctrlKey || ev?.metaKey) {
+    toggleSelection(index);
+    lastClickedIndex = index;
+    return;
+  }
+  void openImage(index);
+}
+
+function goBackOneLevel() {
+  if (!elements.confirmDialog.hidden) return;
+  if (!document.getElementById('shortcutsModal').hidden) { document.getElementById('shortcutsModal').hidden = true; return; }
+  if (!document.getElementById('formModal').hidden) return;
+  if (elements.compareModal && !elements.compareModal.hidden) { elements.compareModal.hidden = true; return; }
+  if (!elements.lightbox.hidden) { hideLightbox(); return; }
+  if (state.focusMode) { setFocusMode(false); return; }
+  if (state.batchMode) { exitBatchMode(); return; }
+  if (state.mode === 'recycle') { switchView('album'); return; }
+}
+
+function setFocusMode(active) {
+  state.focusMode = active;
+  document.body.classList.toggle('focus-mode', active);
+  showToast(active ? '已进入专注模式（按 Q 或 Esc 退出）' : '已退出专注模式');
+}
+
+export function switchView(view, { keepFilters = false } = {}) {
+  exitBatchMode();
+  hideLightbox();
+  if (!keepFilters) {
+    state.folder = ''; state.collectionId = null; state.collectionName = '';
+    if (view === 'album') { state.favoriteOnly = false; state.statuses = []; }
+  }
+  state.favoriteOnly = view === 'favorite' ? true : (view === 'album' && !keepFilters ? false : state.favoriteOnly);
+  setFavoriteOnly(state.favoriteOnly);
+  if (view === 'status' && !keepFilters && !state.statuses.length) state.statuses = [1];
+  state.view = view;
+  state.mode = view === 'recycle' ? 'recycle' : 'album';
+  state.groupBy = state.mode === 'recycle' ? '' : state.groupBy;
+  setGroupByLora(state.groupBy === 'lora');
+
+  for (const [name, sec] of [['album', elements.albumView], ['loras', elements.lorasView], ['recipes', elements.recipesView], ['analytics', elements.analyticsView]]) {
+    if (!sec) continue;
+    sec.hidden = name === 'album' ? !(view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle') : name !== view;
+  }
+  if (elements.viewTitle) elements.viewTitle.textContent = VIEW_TITLES[view] || view;
+  const isGallerySection = view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle';
+  for (const el of document.querySelectorAll('.gallery-only-ctrl')) el.hidden = !isGallerySection;
+  if (elements.stat) {
+    elements.stat.hidden = !isGallerySection;
+    if (!isGallerySection) elements.stat.textContent = '';
+  }
+  if (!isGallerySection && elements.filterPanel) elements.filterPanel.hidden = true;
+  setMode(state.mode);
+  highlightSideNav();
+  void loadFolderTree();
+
+  if (view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle') {
+    if (view === 'recycle') void refreshOriginMap();
+    if (view !== 'recycle') void updateRecycleCount();
+    void loadImages().then(() => updatePagerUI());
+  } else if (viewLoaders[view]) {
+    void viewLoaders[view]();
+  }
+}
+
+async function updateRecycleCount() {
+  try { setRecycleCount((await listRecycleFiles()).length); }
+  catch { setRecycleCount('?'); }
+}
+
+async function refreshImages() {
+  setLoading(true);
+  try {
+    await updateImageData();
+    const dirs = await getScanDirs();
+    state.boundDirs = dirs;
+    renderScopeOptions(dirs);
+    state.imageInfo.clear();
+    await loadTagFilters();
+    await loadFolderTree();
+    await loadCollectionsList();
+    if (state.view === 'album' || state.view === 'favorite' || state.view === 'status') await loadImages();
+    else if (viewLoaders[state.view]) await viewLoaders[state.view]();
+    await updateRecycleCount();
+    showToast(`已扫描同步：当前共 ${state.mode === 'recycle' ? state.files.length : state.total} 张`);
+  } catch (error) {
+    showToast(`同步失败：${error.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function autoSyncNewImages() {
+  if (autoSyncBusy || state.mode !== 'album' || state.batchMode) return;
+  if (!elements.lightbox.hidden || !elements.confirmDialog.hidden || !document.getElementById('formModal').hidden) return;
+  autoSyncBusy = true;
+  try {
+    await updateImageData();
+    if (state.view !== 'album' && state.view !== 'favorite' && state.view !== 'status') return;
+    if (state.groupBy) return; // 分组视图重算成本高，保留手动刷新
+    const prevTotal = state.total;
+    const loadedCount = state.files.length;
+    // 先只探总数：文件集合没变就完全不重绘，保留已加载分页与滚动位置
+    const newTotal = await probeTotal();
+    if (newTotal === prevTotal) return;
+    const scrollTop = elements.workspaceContent?.scrollTop || 0;
+    await reloadImagesPreservingCount(loadedCount);
+    if (elements.workspaceContent) elements.workspaceContent.scrollTop = scrollTop;
+    const added = state.total - prevTotal;
+    void loadTagFilters();
+    void loadFolderTree();
+    showToast(added > 0 ? `自动同步：新图 +${added}` : `图库变动已同步（当前视图 ${state.total} 张）`);
+  } catch { /* 后台静默重试 */ } finally {
+    autoSyncBusy = false;
+  }
+}
+
+function refreshFilterWidgets() {
+  renderSideStatusList();
+  // 评分与状态多选芯片高亮同步
+  for (const btn of elements.ratingChips?.querySelectorAll('button[data-val]') || []) {
+    const v = Number(btn.dataset.val);
+    btn.setAttribute('aria-pressed', String(state.ratings.includes(v)));
+  }
+  for (const btn of elements.statusChips?.querySelectorAll('button[data-val]') || []) {
+    const v = Number(btn.dataset.val);
+    btn.setAttribute('aria-pressed', String(state.statuses.includes(v)));
+  }
+  highlightSideNav();
+}
+window.__refreshFilterWidgets = refreshFilterWidgets;
+
+function buildRatingAndStatusChips() {
+  for (const btn of elements.ratingChips?.children || []) btn.remove();
+  const ratingOpts = [{ v: 0, t: '未评分' }, { v: 5, t: '5★' }, { v: 4, t: '4★' }, { v: 3, t: '3★' }, { v: 2, t: '2★' }, { v: 1, t: '1★' }];
+  for (const ro of ratingOpts) {
+    elements.ratingChips?.appendChild(h('button', {
+      type: 'button', class: 'mini-chip', text: ro.t, dataset: { val: ro.v }, 'aria-pressed': 'false',
+      on: { click: () => { const arr = state.ratings; state.ratings = arr.includes(ro.v) ? arr.filter((x) => x !== ro.v) : [...arr, ro.v]; refreshFilterWidgets(); void loadImages(); } },
+    }));
+  }
+  for (const s of [1, 2, 3, 4, 5]) {
+    elements.statusChips?.appendChild(h('button', {
+      type: 'button', class: 'mini-chip', text: statusNameShort(s), dataset: { val: s }, 'aria-pressed': 'false',
+      on: { click: () => { const arr = state.statuses; state.statuses = arr.includes(s) ? arr.filter((x) => x !== s) : [...arr, s]; refreshFilterWidgets(); void loadImages(); } },
+    }));
+  }
+}
+function statusNameShort(id) { return ({ 1: '精选', 2: '淘汰', 3: '待审', 4: '待定', 5: '精修' })[id] || String(id); }
+
+async function applyStatusToTarget(status) {
+  if (state.mode === 'recycle') return;
+  const paths = !elements.lightbox.hidden
+    ? [state.files[state.activeIndex]?.fullpath].filter(Boolean)
+    : state.files.filter((f) => state.selectedPaths.has(f.fullpath)).map((f) => f.fullpath);
+  if (!paths.length) { showToast('请先打开图片，或在网格中勾选目标图片'); return; }
+  try {
+    await saveAssetMeta({ paths, status });
+    showToast(`已标记为「${statusNameShort(status)}」（${paths.length} 张）`);
+    for (const f of state.files) if (paths.includes(f.fullpath)) f.status = status;
+    const sel = document.querySelector('.asset-inspector select');
+    if (sel) sel.value = String(status);
+    renderLoadedSoft();
+  } catch (e) { showToast('状态设置失败：' + e.message); }
+}
+
+function showShortcutsHelp() {
+  openCustomModal('键盘快捷键速查', (box) => {
+    const rows = [
+      ['Q', '专注模式（隐藏侧栏与文字，纯图浏览）'], ['F', '收藏当前打开或选中的图片'],
+      ['1 / 2 / 3 / 4 / 5', '设为：精选通过 / 淘汰 / 待审稿 / 待定 / 待精修'], ['0', '清除工作流状态'],
+      ['Ctrl + A', '进入批量并全选已加载（再按取消）'], ['Ctrl / Shift + 点击', '多选 / 连续范围选择'],
+      ['← / →', '灯箱中切换上一张 / 下一张'], ['Esc', '逐级返回：弹层 → 灯箱 → 批量 → 回收站'],
+      ['?', '打开本快捷键说明'],
+    ];
+    for (const [k, desc] of rows) {
+      box.appendChild(h('div', { style: 'display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--border);' },
+        h('strong', { text: k }), h('span', { text: desc, style: 'color:var(--muted);' })));
+    }
+  });
+}
+
+function bindEvents() {
+  initConfirm();
+  initBatch({ render: () => { renderLoadedFiles(); updateBatchUI(); }, loadImages, updateRecycleCount, openImage });
+  initLightbox({ loadImages: (opts) => loadImages(opts), updateRecycleCount });
+  initFilters({ loadImages });
+  initSearchController({ handleCardClick, updateBatchUI });
+  initInspector({ onMetaChanged: () => { renderLoadedSoft(); } });
+  initSettings({ afterBoundDirsChange: async () => { const dirs = await getScanDirs(); state.boundDirs = dirs; renderScopeOptions(dirs); await loadTagFilters(); }, renderComfySettings: mountComfySettings });
+  initComfyUiModule();
+  initSidebar({ switchView, loadImages });
+  initBatchExtra({ loadImages, exitBatch: exitBatchMode, refreshSidebar: () => { void loadCollectionsList(); } });
+  initCompareModule();
+  initWorkflowUiModule({ switchView, loadImages });
+
+  elements.searchBtn.addEventListener('click', () => { void loadImages(); });
+  elements.q.addEventListener('keydown', (e) => { if (e.key === 'Enter') void loadImages(); });
+  elements.clearBtn.addEventListener('click', () => { clearAllFilters(); refreshFilterWidgets(); void loadImages(); });
+  elements.filterToggleBtn.addEventListener('click', () => {
+    elements.filterPanel.hidden = !elements.filterPanel.hidden;
+    elements.filterToggleBtn.setAttribute('aria-pressed', String(!elements.filterPanel.hidden));
+    elements.filterToggleBtn.textContent = elements.filterPanel.hidden ? '筛选 ▾' : '收起筛选 ▴';
+  });
+  elements.sortSelect.addEventListener('change', () => { state.sort = elements.sortSelect.value; void loadImages(); });
+  elements.viewModeBtn.addEventListener('click', () => {
+    state.viewMode = state.viewMode === 'grid' ? 'list' : 'grid';
+    elements.viewModeBtn.textContent = state.viewMode === 'grid' ? '列表' : '网格';
+    void loadImages();
+  });
+  elements.thumbSizeRange.value = String(state.thumbSize);
+  elements.thumbSizeRange.addEventListener('input', () => {
+    state.thumbSize = Number(elements.thumbSizeRange.value);
+    renderLoadedSoft();
+  });
+  elements.thumbSizeRange.addEventListener('change', () => {
+    void savePrefs({ thumb_size: Number(elements.thumbSizeRange.value) }).catch(() => {});
+  });
+
+  elements.tagType.addEventListener('change', () => renderTagValues(state.tagFilters, elements.tagType.value));
+  elements.addTagFilterBtn.addEventListener('click', addTagCondition);
+  elements.loraType.addEventListener('change', () => {
+    state.loraFilterId = elements.loraType.value;
+    state.selectedPaths.clear();
+    void loadImages();
+  });
+  elements.groupBySelect.addEventListener('change', () => {
+    state.groupBy = elements.groupBySelect.value;
+    if (state.groupBy) { state.folder = state.folder || ''; }
+    void loadImages();
+  });
+  elements.groupBtn.addEventListener('click', () => {
+    state.groupBy = state.groupBy ? '' : 'lora';
+    elements.groupBySelect.value = state.groupBy;
+    setGroupByLora(Boolean(state.groupBy));
+    void loadImages();
+  });
+
+  for (const id of ['dateFrom', 'dateTo', 'minRes']) elements[id].addEventListener('change', () => { state.dateFrom = elements.dateFrom.value; state.dateTo = elements.dateTo.value; void loadImages(); });
+  elements.scope.addEventListener('change', () => { state.selectedPaths.clear(); void loadImages(); });
+
+  elements.loadMoreBtn.addEventListener('click', () => { void loadImages({ append: true }); });
+  elements.workspaceContent.addEventListener('scroll', () => {
+    const el = elements.workspaceContent;
+    if (el && state.hasMore && !state.groups && state.mode !== 'recycle' && el.scrollHeight - el.scrollTop - el.clientHeight < 400) {
+      if (!state.loadingMore) {
+        state.loadingMore = true;
+        void loadImages({ append: true }).finally(() => { state.loadingMore = false; });
+      }
+    }
+  });
+
+  elements.batchBtn.addEventListener('click', () => { toggleBatchMode(!state.batchMode); });
+  elements.selectAllBtn.addEventListener('click', selectAllVisible);
+  elements.clearSelectionBtn.addEventListener('click', clearSelection);
+  elements.batchRecycleBtn.addEventListener('click', () => { void batchMoveToRecycle(); });
+  elements.batchRestoreBtn.addEventListener('click', () => { void batchRestore(); });
+  elements.batchPurgeBtn.addEventListener('click', () => { void batchPurge(); });
+  elements.batchBackBtn.addEventListener('click', goBackOneLevel);
+
+  elements.backBtn.addEventListener('click', goBackOneLevel);
+  elements.favImageBtn.addEventListener('click', () => { void toggleFavoriteForCurrent(); });
+  elements.toRecycleBtn.addEventListener('click', () => { void moveToRecycle(); });
+  elements.restoreBtn.addEventListener('click', () => { void restoreFile(); });
+  elements.purgeBtn.addEventListener('click', () => { void purgeFile(); });
+  elements.closeBtn.addEventListener('click', hideLightbox);
+  elements.lightbox.addEventListener('click', (e) => { if (e.target === elements.lightbox) hideLightbox(); });
+  elements.prevBtn.addEventListener('click', () => moveSelection(-1));
+  elements.nextBtn.addEventListener('click', () => moveSelection(1));
+  elements.copyPosBtn.addEventListener('click', () => { void copyText(elements.lbPos.textContent, '正向提示词'); });
+  elements.copyAllBtn.addEventListener('click', () => {
+    const file = state.files[state.activeIndex];
+    const info = file && state.imageInfo.get(file.fullpath);
+    if (info) void copyText(info, '全部参数');
+  });
+  elements.openBtn.addEventListener('click', async () => {
+    const f = state.files[state.activeIndex]; if (!f) return;
+    try { await openImageFile(f.fullpath); } catch (e) { showToast(`打开失败：${e.message}`); }
+  });
+  elements.folderBtn.addEventListener('click', async () => {
+    const f = state.files[state.activeIndex]; if (!f) return;
+    try { await openImageFolder(f.fullpath); } catch (e) { showToast(`打开文件夹失败：${e.message}`); }
+  });
+
+  document.getElementById('backAlbumBtn')?.addEventListener('click', () => switchView('album'));
+  document.getElementById('recycleBarBackBtn')?.addEventListener('click', () => switchView('album'));
+  document.getElementById('focusModeBtn')?.addEventListener('click', () => setFocusMode(!state.focusMode));
+  document.getElementById('openSettingsBtn')?.addEventListener('click', () => { void openSettingsDialog(); });
+  document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
+    document.body.classList.toggle('dark');
+    const theme = document.body.classList.contains('dark') ? 'dark' : 'light';
+    updateThemeButtonText();
+    void savePrefs({ theme }).catch(() => {});
+  });
+  document.getElementById('shortcutsCloseBtn')?.addEventListener('click', () => { document.getElementById('shortcutsModal').hidden = true; });
+
+  document.addEventListener('keydown', (e) => {
+    if (!elements.confirmDialog.hidden || !document.getElementById('formModal').hidden) return;
+    if (e.key === 'Escape') { goBackOneLevel(); return; }
+    const tag = e.target?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
+    if (typing) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      if (state.mode === 'recycle' || state.view !== 'album') void loadImages();
+      if (!state.batchMode) toggleBatchMode(true);
+      toggleSelectAll();
+      return;
+    }
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); showShortcutsHelp(); return; }
+    if (!document.getElementById('shortcutsModal').hidden) return;
+
+    const key = e.key.toLowerCase();
+    if (key === 'q') { setFocusMode(!state.focusMode); return; }
+    if (e.key === 'ArrowLeft' && !elements.lightbox.hidden) { moveSelection(-1); return; }
+    if (e.key === 'ArrowRight' && !elements.lightbox.hidden) { moveSelection(1); return; }
+    if (key === 'f' && state.mode !== 'recycle') {
+      if (!elements.lightbox.hidden) void toggleFavoriteForCurrent();
+      else {
+        const paths = state.files.filter((f) => state.selectedPaths.has(f.fullpath)).map((f) => f.fullpath);
+        if (paths.length) { void batchFavorites(paths, 'add').then(() => { showToast(`已收藏 ${paths.length} 张`); void loadImages(); }); }
+      }
+      return;
+    }
+    if (/^[0-5]$/.test(e.key) && state.mode !== 'recycle') {
+      if (e.key !== '0' || pathsOrLightboxHasTarget()) void applyStatusToTarget(Number(e.key));
+    }
+  });
+
+  setInterval(() => { if (!document.visibilityState || document.visibilityState === 'visible') void autoSyncNewImages(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void autoSyncNewImages(); });
+}
+
+function pathsOrLightboxHasTarget() {
+  if (!elements.lightbox.hidden && state.files[state.activeIndex]) return true;
+  return state.selectedPaths.size > 0;
+}
+
+function updateBatchUIOnly() {
+  updateBatchUI();
+}
+function renderLoadedSoft() {
+  renderLoadedFiles();
+}
+
+async function boot() {
+  const ver = await getVersion().catch(() => null);
+  state.appVersion = ver?.version || '';
+  if (state.appVersion) {
+    document.title = `绘匣 v${state.appVersion} · AI 图片资产工作台`;
+    const badge = document.getElementById('appVersion');
+    if (badge) badge.textContent = `v${state.appVersion}`;
+  }
+  const prefs = await getPrefs().catch(() => null);
+  applySavedTheme(prefs?.theme || 'light');
+  if (prefs?.thumb_size) state.thumbSize = Number(prefs.thumb_size) || 210;
+  void refreshOriginMap();
+  const dirs = await getScanDirs();
+  state.boundDirs = dirs;
+  renderScopeOptions(dirs);
+  state.loraFilterId = '';
+  buildRatingAndStatusChips();
+  initLoraModule({
+    onOpenLoraImages: (key) => { state.loraNameFilter = key; switchView('album', { keepFilters: true }); },
+  });
+  initAnalyticsModule({
+    onFilterLora: (name) => { state.loraNameFilter = name; switchView('album', { keepFilters: true }); },
+    onFilterTag: (type, name) => {
+      void loadTagFilters().then(() => {
+        const tag = state.tagFilters.find((t) => t.type === type && t.name === name);
+        if (!tag) { showToast('未找到该标签'); return; }
+        state.tagChips = [{ id: tag.id, name: tag.name, type, mode: 'and' }];
+        switchView('album', { keepFilters: true });
+      });
+    },
+  });
+  registerViewLoader('loras', loadLorasView);
+  registerViewLoader('analytics', loadAnalyticsView);
+  initRecipeModule({});
+  registerViewLoader('recipes', loadRecipesView);
+  elements.saveRecipeBtn?.addEventListener('click', () => void saveCurrentImageAsRecipe(state.files[state.activeIndex]));
+  elements.remixBtn?.addEventListener('click', () => {
+    const f = state.files[state.activeIndex];
+    if (!f) return;
+    if (uiHooks.openComfyDialog) void uiHooks.openComfyDialog({ path: f.fullpath });
+    else void copyText(state.imageInfo.get(f.fullpath) || '', '当前图片完整参数');
+  });
+  bindEvents();
+  switchView('album');
+  void loadTagFilters();
+  void loadFolderTree();
+  void loadCollectionsList();
+  renderSideStatusList();
+  void updateRecycleCount();
+}
+
+void boot().catch((e) => {
+  window.__lastBootError = String(e?.stack || e);
+  showError('界面初始化失败：' + (e?.message || String(e)));
+  elements.stat.textContent = '初始化失败';
+});

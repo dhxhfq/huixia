@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="本地 AI 图片资产管理系统：检索、筛选、配方、LoRA 库与 ComfyUI 联动。" />
+    <title>绘匣 · AI 图片资产工作台</title>
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="./gallery.css" />
+    <link rel="stylesheet" href="./app-shell.css" />
+    <link rel="stylesheet" href="./modules.css" />
+    <script type="module" src="./js/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell" id="appShell">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-row">
+          <div class="brand-title"><h1>绘匣</h1><span class="brand-version" id="appVersion"></span></div>
+          <button class="side-mini-btn" id="focusModeBtn" title="专注模式 Q（隐藏侧栏和文字，纯图浏览）">Q</button>
+        </div>
+        <nav class="side-nav" id="sideNav">
+          <button class="nav-item active" data-view="album" aria-pressed="true"><span>全部图片</span></button>
+          <button class="nav-item" data-view="favorite" aria-pressed="false"><span>♥ 收藏夹</span></button>
+          <button class="nav-item" data-view="status" aria-pressed="false"><span>状态筛选</span><span class="nav-badge">1–5</span></button>
+          <button class="nav-item" data-view="loras" aria-pressed="false"><span>LoRA 库</span></button>
+          <button class="nav-item" data-view="recipes" aria-pressed="false"><span>配方与提示词</span></button>
+          <button class="nav-item" data-view="analytics" aria-pressed="false"><span>使用统计</span></button>
+          <button class="nav-item" data-view="recycle" aria-pressed="false"><span>回收站</span><span class="nav-badge" id="recycleCount">0</span></button>
+        </nav>
+        <div class="sidebar-scroll">
+          <section class="side-section" id="sideFoldersSection">
+            <div class="side-section-head">
+              <span>文件夹（点击筛选）</span>
+              <span><button class="side-mini-btn" id="clearFolderBtn" title="取消文件夹筛选">清空</button> <button class="side-mini-btn" id="refreshFoldersBtn" title="刷新目录树">↻</button></span>
+            </div>
+            <div id="folderTree" class="folder-tree"></div>
+          </section>
+          <section class="side-section" id="sideCollectionsSection">
+            <div class="side-section-head">
+              <span>虚拟相册（不动磁盘）</span>
+              <button class="side-mini-btn" id="newCollectionBtn" title="新建虚拟相册">＋新建</button>
+            </div>
+            <div id="collectionList" class="collection-list"></div>
+          </section>
+          <section class="side-section" id="sideStatusSection">
+            <div class="side-section-head"><span>按状态快速看</span><button class="side-mini-btn" id="clearStatusSideBtn">清空</button></div>
+            <div id="sideStatusList"></div>
+          </section>
+        </div>
+        <div class="sidebar-footer">
+          <button class="button" id="openSettingsBtn">⚙ 设置</button>
+          <button class="button" id="themeToggleBtn" title="浅色/深色主题切换">🌙 深色</button>
+        </div>
+      </aside>
+
+      <div class="main-workspace">
+        <header class="toolbar topbar" id="topbar">
+          <div class="topbar-row">
+            <h2 class="view-title" id="viewTitle">全部图片</h2>
+            <span class="stat-chip" id="stat" role="status" aria-live="polite">正在加载…</span>
+            <button class="button" id="backAlbumBtn" hidden>← 返回全部图片</button>
+            <span class="toolbar-spacer gallery-only-ctrl"></span>
+            <input id="q" class="search-input-wide gallery-only-ctrl" type="search" placeholder='关键词（, 同时含 ; 任一含 ! 排除 "" 精确词组）' title='支持 , 且 ; 或 ! 排除，例如：夜景, 灯笼 ; 竹林 ,! 低饱和' />
+            <select id="sortSelect" class="gallery-only-ctrl" title="排序方式">
+              <option value="newest">最新在前</option>
+              <option value="oldest">最旧在前</option>
+              <option value="name_asc">名称 A→Z</option>
+              <option value="name_desc">名称 Z→A</option>
+              <option value="rating_desc">评分最高</option>
+              <option value="rating_asc">评分最低</option>
+              <option value="size_desc">文件最大</option>
+              <option value="size_asc">文件最小</option>
+              <option value="res_desc">分辨率最高</option>
+            </select>
+            <button class="button button-primary gallery-only-ctrl" id="searchBtn">搜索</button>
+            <button class="button gallery-only-ctrl" id="filterToggleBtn" aria-pressed="false">筛选 ▾</button>
+            <button class="button gallery-only-ctrl" id="viewModeBtn" title="网格/列表视图切换">列表</button>
+            <button class="button" id="refreshBtn" title="立即增量扫描新图">同步新图</button>
+          </div>
+
+          <div class="filter-panel" id="filterPanel" hidden>
+            <div class="filter-cell topbar-secondary">
+              <span>范围（根目录）</span>
+              <select id="scope"><option value="all">全部目录</option></select>
+            </div>
+            <div class="filter-cell">
+              <span>标签条件（选后点右侧加入）</span>
+              <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
+                <select id="tagType" style="width:44%;"><option value="">标签类型</option></select>
+                <select id="tagValue" style="width:56%;" disabled><option value="">标签值</option></select>
+              </div>
+            </div>
+            <div class="filter-cell">
+              <span>加入方式</span>
+              <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
+                <select id="tagOp" style="width:55%;"><option value="and">包含（且）</option><option value="not">排除（非）</option></select>
+                <button class="button" id="addTagFilterBtn" style="flex:1;">＋加条件</button>
+              </div>
+            </div>
+            <div class="filter-cell">
+              <span>LoRA 快速分类</span>
+              <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
+                <select id="loraType" style="flex:1;"><option value="">全部 LoRA</option></select>
+              </div>
+            </div>
+            <div class="filter-cell">
+              <span>分组 / 聚类方式</span>
+              <select id="groupBySelect">
+                <option value="">不分组（平铺）</option>
+                <option value="lora">按 LoRA 分组</option>
+                <option value="arch">按工作流管线聚类</option>
+                <option value="prompt">按相同提示词聚类</option>
+              </select>
+              <!-- 兼容保留按钮：同步 groupBySelect -->
+              <button id="groupBtn" hidden type="button">按 LoRA 分组</button>
+            </div>
+            <div class="filter-cell">
+              <span>星标评分（可多选）</span>
+              <div class="rating-chips" id="ratingChips"></div>
+            </div>
+            <div class="filter-cell">
+              <span>工作流状态（可多选）</span>
+              <div class="status-chips" id="statusChips"></div>
+            </div>
+            <div class="filter-cell">
+              <span>修改日期起止</span>
+              <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
+                <input type="date" id="dateFrom" /> <input type="date" id="dateTo" />
+              </div>
+            </div>
+            <div class="filter-cell">
+              <span>最低像素规模</span>
+              <select id="minRes">
+                <option value="0">不限分辨率</option>
+                <option value="500000">≥ 0.5 MP</option>
+                <option value="1000000">≥ 1 MP</option>
+                <option value="2000000">≥ 2 MP</option>
+                <option value="4000000">≥ 4 MP</option>
+              </select>
+            </div>
+            <div class="filter-cell">
+              <span>缩略图大小 / 批量</span>
+              <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
+                <input type="range" id="thumbSizeRange" min="140" max="340" step="10" value="210" style="flex:1;" />
+                <button class="button" id="clearBtn">清空条件</button>
+              </div>
+            </div>
+            <div class="filter-cell" style="display:flex;align-items:flex-end;">
+              <button class="button" id="batchBtn" aria-pressed="false" style="width:100%;">批量选择</button>
+              <button id="favBtn" hidden type="button">收藏</button>
+            </div>
+          </div>
+
+          <div class="active-chips" id="activeChips"></div>
+          <div class="error-banner" id="err" role="alert" hidden></div>
+          <div class="recycle-bar" id="recycleBar" hidden>
+            <span>回收站视图：文件已从相册移出，可「恢复原位置」或「永久删除」（不可恢复，需两次确认）。</span>
+            <button class="button" id="recycleBarBackBtn">返回全部图片</button>
+          </div>
+
+          <div class="batch-bar" id="batchBar" hidden>
+            <span class="batch-stat" id="batchStat" role="status" aria-live="polite">已选 0 张</span>
+            <button class="button" id="selectAllBtn">全选已加载</button>
+            <button class="button" id="clearSelectionBtn">取消选择</button>
+            <span class="toolbar-spacer"></span>
+            <span id="batchAlbumActions" class="batch-actions">
+              <button class="button" id="batchFavAddBtn">加入收藏</button>
+              <button class="button" id="batchFavRemoveBtn">取消收藏</button>
+              <button class="button" id="batchStatusBtn">设状态</button>
+              <button class="button" id="batchTagBtn">加标签</button>
+              <button class="button" id="batchCollectionBtn">入相册</button>
+              <button class="button" id="batchCompareBtn">对比(2张)</button>
+              <button class="button" id="batchExportBtn">干净导出</button>
+              <button class="button button-danger" id="batchRecycleBtn" disabled>移到回收站（0）</button>
+            </span>
+            <span id="batchRecycleActions" class="batch-actions" hidden>
+              <button class="button" id="batchRestoreBtn" disabled>恢复原位置（0）</button>
+              <button class="button button-danger" id="batchPurgeBtn" disabled>永久删除（0）</button>
+            </span>
+            <button class="button" id="batchBackBtn">退出批量</button>
+          </div>
+        </header>
+
+        <main class="workspace-content" id="workspaceContent">
+          <section id="albumView" class="view-section">
+            <div class="image-grid" id="grid"></div>
+            <div class="list-wrap" id="listWrap" hidden></div>
+            <div class="pager-bar" id="pagerBar"><span id="pagerInfo"></span><button class="button" id="loadMoreBtn">加载更多</button></div>
+          </section>
+          <section id="lorasView" class="view-section" hidden></section>
+          <section id="recipesView" class="view-section" hidden></section>
+          <section id="analyticsView" class="view-section" hidden></section>
+        </main>
+      </div>
+    </div>
+
+    <div class="hover-status-bar" id="hoverStatusBar" hidden></div>
+
+    <section class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle" hidden>
+      <button class="lightbox-close" id="closeBtn" title="关闭" aria-label="关闭">×</button>
+      <button class="lightbox-nav lightbox-prev" id="prevBtn" title="上一张" aria-label="上一张">‹</button>
+      <img class="lightbox-image" id="lbImg" alt="" />
+      <button class="lightbox-nav lightbox-next" id="nextBtn" title="下一张" aria-label="下一张">›</button>
+      <aside class="detail-panel">
+        <h2 id="lbTitle">—</h2>
+        <div class="detail-path" id="lbPath">—</div>
+        <div id="assetInspectorHost"></div>
+        <details open><summary>正向提示词</summary><div class="detail-body" id="lbPos">正在加载…</div></details>
+        <details><summary>负向提示词</summary><div class="detail-body" id="lbNeg">—</div></details>
+        <details><summary>生成参数</summary><div class="detail-body" id="lbParams">—</div></details>
+        <div class="detail-actions">
+          <button class="button" id="backBtn">← 返回上一级</button>
+          <button class="button" id="copyPosBtn">复制正向提示词</button>
+          <button class="button" id="copyAllBtn">复制全部</button>
+          <button class="button" id="copyWorkflowBtn">复制工作流JSON</button>
+          <button class="button" id="exportWorkflowBtn">存工作流.json</button>
+          <button class="button" id="viewWorkflowNodesBtn">节点详情</button>
+        </div>
+        <div class="detail-actions">
+          <button class="button" id="openBtn">打开原图</button>
+          <button class="button" id="folderBtn">打开所在文件夹</button>
+          <button class="button" id="cleanExportBtn">干净导出副本</button>
+          <button class="button" id="findSimilarClusterBtn">找同管线图</button>
+          <button class="button" id="compareCurrentBtn">对比此图</button>
+        </div>
+        <div class="detail-actions" id="albumActions">
+          <button class="button" id="saveRecipeBtn">存为配方</button>
+          <button class="button button-primary" id="remixBtn">复刻/变体出图</button>
+          <button class="button" id="favImageBtn" aria-pressed="false">♥ 收藏</button>
+          <button class="button button-danger" id="toRecycleBtn">移到回收站</button>
+        </div>
+        <div class="detail-actions" id="recycleActions" hidden>
+          <button class="button" id="restoreBtn">恢复原位置</button>
+          <button class="button button-danger" id="purgeBtn">永久删除</button>
+        </div>
+      </aside>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <div class="confirm-backdrop" id="confirmDialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" hidden>
+      <div class="confirm-box">
+        <h3 id="confirmTitle">确认操作</h3>
+        <p id="confirmMessage"></p>
+        <div class="confirm-actions">
+          <button class="button" id="confirmCancelBtn">取消</button>
+          <button class="button button-danger" id="confirmOkBtn">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="formModal" hidden role="dialog" aria-modal="true" aria-labelledby="formModalTitle">
+      <div class="modal-box">
+        <h3 id="formModalTitle">编辑</h3>
+        <div id="formModalBody"></div>
+        <div class="confirm-actions">
+          <button class="button" id="formModalCancel">取消</button>
+          <button class="button button-primary" id="formModalOk">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="compareModal" hidden role="dialog" aria-modal="true">
+      <div class="compare-modal-box" id="compareModalBox"></div>
+    </div>
+
+    <div class="modal-backdrop" id="shortcutsModal" hidden role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <h3>键盘快捷键</h3>
+        <div id="shortcutsBody" style="font-size:13px;line-height:1.9;"></div>
+        <div class="confirm-actions"><button class="button" id="shortcutsCloseBtn">关闭</button></div>
+      </div>
+    </div>
+  </body>
+</html>

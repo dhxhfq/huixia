@@ -1,0 +1,36 @@
+# ---- 内部资料 / 私有归档（绝不入库） ----
+docs-internal/
+
+# ---- 构建产物 ----
+native/GalleryApp/bin/
+native/GalleryApp/obj/
+native/publish/
+native/GalleryApp/publish/
+**/__pycache__/
+*.pyc
+node_modules/
+
+# ---- 运行时与用户数据（绝不入库） ----
+runtime/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.exe
+*.ico
+!native/GalleryApp/app.ico
+*.lnk
+*_selftest_*/
+huixia_*_ui-*/
+
+# ---- 旧版/第三方运行时 ----
+source/
+deprecated/
+
+# ---- IDE / 系统文件 ----
+.vs/
+.idea/
+.vscode/
+*.user
+.DS_Store
+Thumbs.db

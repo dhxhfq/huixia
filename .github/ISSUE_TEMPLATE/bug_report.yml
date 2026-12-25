@@ -1,0 +1,51 @@
+name: 缺陷报告
+description: 报告可复现的功能缺陷或界面问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认已查看 README 与 docs/USER_GUIDE.md，并移除日志/截图中的个人路径、提示词或私有图片等隐私信息。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 设置弹窗底部或窗口标题里的版本号
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本与显示缩放
+      placeholder: "Windows 11 23H2 / 150%"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 启动绘匣并绑定目录...
+        2. 点击...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 如有报错，请附上已脱敏的日志片段或截图
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 是否与 ComfyUI 预检、回收站、特定 PNG 元数据或高 DPI 缩放有关

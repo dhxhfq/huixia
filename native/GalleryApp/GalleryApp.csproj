@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>绘匣</AssemblyName>
+    <RootNamespace>GalleryApp</RootNamespace>
+    <Product>绘匣 · AI 图片资产工作台</Product>
+    <AssemblyTitle>绘匣</AssemblyTitle>
+    <!-- 版本号唯一来源：项目根目录 VERSION 文件（x.y.z） -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\..\VERSION').Trim())</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="web\index.html" LogicalName="GalleryWeb.index.html" />
+    <EmbeddedResource Include="web\gallery.css" LogicalName="GalleryWeb.gallery.css" />
+    <EmbeddedResource Include="web\icon.png" LogicalName="GalleryWeb.icon.png" />
+    <EmbeddedResource Include="web\js\app.js" LogicalName="GalleryWeb.js.app.js" />
+    <EmbeddedResource Include="web\js\api.js" LogicalName="GalleryWeb.js.api.js" />
+    <EmbeddedResource Include="web\js\view.js" LogicalName="GalleryWeb.js.view.js" />
+    <EmbeddedResource Include="web\js\metadata.js" LogicalName="GalleryWeb.js.metadata.js" />
+    <EmbeddedResource Include="web\js\state.js" LogicalName="GalleryWeb.js.state.js" />
+    <EmbeddedResource Include="web\js\batch.js" LogicalName="GalleryWeb.js.batch.js" />
+    <EmbeddedResource Include="web\js\lightbox.js" LogicalName="GalleryWeb.js.lightbox.js" />
+    <EmbeddedResource Include="web\js\filters.js" LogicalName="GalleryWeb.js.filters.js" />
+    <EmbeddedResource Include="web\js\dom.js" LogicalName="GalleryWeb.js.dom.js" />
+    <EmbeddedResource Include="web\js\modal.js" LogicalName="GalleryWeb.js.modal.js" />
+    <EmbeddedResource Include="web\js\search_controller.js" LogicalName="GalleryWeb.js.search_controller.js" />
+    <EmbeddedResource Include="web\js\sidebar.js" LogicalName="GalleryWeb.js.sidebar.js" />
+    <EmbeddedResource Include="web\js\batch_extra.js" LogicalName="GalleryWeb.js.batch_extra.js" />
+    <EmbeddedResource Include="web\js\settings.js" LogicalName="GalleryWeb.js.settings.js" />
+    <EmbeddedResource Include="web\js\inspector.js" LogicalName="GalleryWeb.js.inspector.js" />
+    <EmbeddedResource Include="web\app-shell.css" LogicalName="GalleryWeb.app-shell.css" />
+    <EmbeddedResource Include="web\modules.css" LogicalName="GalleryWeb.modules.css" />
+    <EmbeddedResource Include="web\js\loras.js" LogicalName="GalleryWeb.js.loras.js" />
+    <EmbeddedResource Include="web\js\analytics.js" LogicalName="GalleryWeb.js.analytics.js" />
+    <EmbeddedResource Include="web\js\recipes.js" LogicalName="GalleryWeb.js.recipes.js" />
+    <EmbeddedResource Include="web\js\compare.js" LogicalName="GalleryWeb.js.compare.js" />
+    <EmbeddedResource Include="web\js\workflow_ui.js" LogicalName="GalleryWeb.js.workflow_ui.js" />
+    <EmbeddedResource Include="web\js\comfy_ui.js" LogicalName="GalleryWeb.js.comfy_ui.js" />
+  </ItemGroup>
+
+</Project>
