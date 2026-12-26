@@ -199,6 +199,61 @@ try {
       albumCards: document.querySelectorAll('#grid [data-fullpath]').length, total: await total(),
     };
   })()`);
+// 3. 灯箱收藏：卡片 ♥ 角标即时同步，且收藏状态写入后端（测完恢复原状态）
+  results.favorite = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const waitFor = async (fn, ms = 6000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch {} await sleep(120); }
+      return false;
+    };
+    if (!document.getElementById('lightbox').hidden) { document.getElementById('lightbox').click(); await sleep(200); }
+    const card = document.querySelector('#grid [data-fullpath]');
+    const path = card.dataset.fullpath;
+    const apiFavorite = async () => {
+      const data = await (await fetch('/infinite_image_browsing/api/search', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: 20, offset: 0 }),
+      })).json();
+      const hit = (data.files || []).find((f) => f.fullpath === path);
+      return hit ? Boolean(hit.favorite) : null;
+    };
+    card.click();
+    await sleep(700);
+    const favBtn = document.getElementById('favImageBtn');
+    const badge = () => Boolean(card.querySelector('.card-badge.fav'));
+    const initialApi = await apiFavorite();
+    await waitFor(() => favBtn.getAttribute('aria-pressed') === String(initialApi) && badge() === initialApi, 4000);
+    const initialActive = favBtn.getAttribute('aria-pressed') === 'true';
+    const initialBadge = badge();
+    const nextActive = !initialActive;
+    favBtn.click();
+    const toggled = await waitFor(() => favBtn.getAttribute('aria-pressed') === String(nextActive));
+    await sleep(200);
+    const badgeAfterToggle = badge();
+    const apiAfterToggle = await apiFavorite();
+    document.getElementById('lightbox').click();
+    await sleep(200);
+    const badgeAfterClose = badge();
+    card.click();
+    await sleep(600);
+    favBtn.click();
+    const restored = await waitFor(() => favBtn.getAttribute('aria-pressed') === String(initialActive));
+    await sleep(200);
+    const badgeRestored = badge();
+    const apiRestored = await apiFavorite();
+    document.getElementById('lightbox').click();
+    await sleep(200);
+    return {
+      initialActive, initialBadge, nextActive, toggled, badgeAfterToggle, apiAfterToggle,
+      badgeAfterClose, restored, badgeRestored, apiRestored,
+      badgeMatchesInitial: initialBadge === initialActive,
+      badgeMatchedAfterToggle: badgeAfterToggle === nextActive,
+      badgeMatchedAfterClose: badgeAfterClose === nextActive,
+      apiMatchedAfterToggle: apiAfterToggle === nextActive,
+      badgeMatchedRestored: badgeRestored === initialActive,
+      apiMatchedRestored: apiRestored === initialActive,
+    };
+  })()`);
 } catch (error) {
   console.error('TEST ERROR:', error.message);
   results.error = error.message;
@@ -208,6 +263,10 @@ console.log(JSON.stringify({ results, jsErrors }, null, 2));
 ws.close();
 const z = results.zoom || {};
 const s = results.sequence || {};
+const f = results.favorite || {};
+const fOk = f.initialBadge !== undefined && f.toggled && f.restored
+  && f.badgeMatchesInitial && f.badgeMatchedAfterToggle && f.badgeMatchedAfterClose
+  && f.apiMatchedAfterToggle && f.badgeMatchedRestored && f.apiMatchedRestored;
 const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.label === '100%' && z.initial.scale === 1
   && z.initial.outDisabled && z.initial.fitDisabled && z.initial.actualDisabled
   && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.initial.zoomBarOutside && z.blankClosed === true
@@ -227,9 +286,9 @@ const sOk = s.first === 'huixia_fixture_219.png' && s.zoomBeforeDelete > 1
   && s.afterRestore1?.restored && s.afterRestore1.open && s.c4?.open && s.c4.title === '恢复原位置'
   && s.afterRestore2?.restored && s.afterRestore2.hidden && s.afterRestore2.recycleCount === '0'
   && s.albumCards > 0 && s.total === 220;
-if (!results.error && zOk && sOk && jsErrors.length === 0) {
+if (!results.error && zOk && sOk && fOk && jsErrors.length === 0) {
   console.log('UI LIGHTBOX TEST PASS');
   process.exit(0);
 }
-console.error('UI LIGHTBOX TEST FAILED', { zOk, sOk });
+console.error('UI LIGHTBOX TEST FAILED', { zOk, sOk, fOk });
 process.exit(1);

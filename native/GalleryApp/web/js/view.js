@@ -137,6 +137,21 @@ export function renderListTable(files, onOpen, options = {}) {
   wrap.appendChild(h('table', { class: 'asset-table' }, thead, tbody));
 }
 
+export function updateCardFavorite(fullpath, active) {
+  const grid = elements.grid;
+  if (!grid) return;
+  const target = String(fullpath || '').toLowerCase();
+  if (!target) return;
+  for (const card of grid.querySelectorAll('.image-card')) {
+    if (String(card.dataset.fullpath || '').toLowerCase() !== target) continue;
+    const badges = card.querySelector('.card-badges');
+    if (!badges) continue;
+    const existing = badges.querySelector('.card-badge.fav');
+    if (active && !existing) badges.appendChild(h('span', { class: 'card-badge fav', text: '♥' }));
+    else if (!active && existing) existing.remove();
+  }
+}
+
 export function updateSelection(selectedPaths) {
   for (const card of elements.grid?.querySelectorAll('.image-card') || []) {
     const selected = Boolean(selectedPaths?.has(card.dataset.fullpath));

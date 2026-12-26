@@ -1,6 +1,6 @@
 import { deleteFiles, getImageInfo, getRecycleDirAsync, imageUrl, isImageFavorite, moveFiles, rebuildIndex, toggleFavorite } from './api.js';
 import { parseGenInfo, parseParameterPairs } from './metadata.js';
-import { askConfirm, elements, hideLightbox, renderMetadata, setFavoriteButton, showLightbox, showToast } from './view.js';
+import { askConfirm, elements, hideLightbox, renderMetadata, setFavoriteButton, showLightbox, showToast, updateCardFavorite } from './view.js';
 import { currentFile, getOriginMap, refreshOriginMap, state } from './state.js';
 import { loadInspectorForFile } from './inspector.js';
 
@@ -10,6 +10,7 @@ const zoom = { scale: 1, tx: 0, ty: 0 };
 let drag = null;
 let lastDragEndAt = 0;
 let zoomBound = false;
+let favoriteCheckSeq = 0;
 
 function fitRatio() {
   const img = elements.lbImg;
@@ -197,10 +198,16 @@ export async function openImage(index) {
   showLightbox(file, imageUrl(file), state.mode);
   fitLightbox();
   void loadInspectorForFile(file);
-  setFavoriteButton(false);
+  const checkSeq = ++favoriteCheckSeq;
+  setFavoriteButton(Boolean(file.favorite));
   if (state.mode === 'album') {
     void isImageFavorite(file.fullpath)
-      .then((fav) => { if (currentFile()?.fullpath === file.fullpath) setFavoriteButton(fav); })
+      .then((fav) => {
+        if (checkSeq !== favoriteCheckSeq || currentFile()?.fullpath !== file.fullpath) return;
+        file.favorite = fav;
+        updateCardFavorite(file.fullpath, fav);
+        setFavoriteButton(fav);
+      })
       .catch(() => {});
   }
   if (state.imageInfo.has(file.fullpath)) {
@@ -244,12 +251,20 @@ async function refreshAfterRemovingCurrent(index, previousCount, message) {
 export async function toggleFavoriteForCurrent() {
   const file = currentFile();
   if (!file) return;
+  const targetPath = file.fullpath;
+  const toggleSeq = ++favoriteCheckSeq;
   try {
-    const result = await toggleFavorite(file.fullpath);
+    const result = await toggleFavorite(targetPath);
     const active = Number(result.is_remove) === 0;
+    file.favorite = active;
+    updateCardFavorite(targetPath, active);
+    if (currentFile()?.fullpath !== targetPath || toggleSeq !== favoriteCheckSeq) return;
     setFavoriteButton(active);
+    if (state.favoriteOnly && !active) {
+      await refreshAfterRemovingCurrent(state.activeIndex, state.files.length, '已取消收藏');
+      return;
+    }
     showToast(active ? '已加入收藏' : '已取消收藏');
-    if (state.favoriteOnly && !active) void h.loadImages();
   } catch (error) {
     showToast(`收藏失败：${error.message}`);
   }
