@@ -14,6 +14,8 @@ public sealed class LocalServer
     private readonly GalleryDb _db;
     private readonly SyncService _sync;
     private readonly Dictionary<string, Func<HttpListenerContext, Task>> _routes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ComfyClient _comfyClient = new();
+    private readonly RefineJobTracker _refineTracker;
     private HttpListener? _listener;
     private CancellationTokenSource _cts = new();
     private int _port;
@@ -24,6 +26,7 @@ public sealed class LocalServer
     {
         _db = db;
         _sync = sync;
+        _refineTracker = new RefineJobTracker(db);
         ImageEndpoints.Register(_routes, _db, _sync);
         LibraryEndpoints.Register(_routes, _db, _sync);
         SettingsEndpoints.Register(_routes, _db);
@@ -31,6 +34,7 @@ public sealed class LocalServer
         RecipeEndpoints.Register(_routes, _db);
         WorkflowExportEndpoints.Register(_routes, _db);
         ComfyEndpoints.Register(_routes, _db);
+        RefineEndpoints.Register(_routes, _db, _refineTracker, _comfyClient);
     }
 
     public int Start()
@@ -43,12 +47,14 @@ public sealed class LocalServer
         _listener = new HttpListener();
         _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
         _listener.Start();
+        _refineTracker.Start();
         _ = Task.Run(AcceptLoopAsync);
         return _port;
     }
 
     public void Stop()
     {
+        _refineTracker.Stop();
         try { _cts.Cancel(); } catch { }
         try { _listener?.Stop(); _listener?.Close(); } catch { }
     }

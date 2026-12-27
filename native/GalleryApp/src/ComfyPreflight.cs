@@ -17,7 +17,11 @@ public static class ComfyPreflight
         "GUIDER", "NOISE", "UPSCALE_MODEL", "CONTROL_NET", "STYLE_MODEL", "GLIGEN", "HOOKS", "CLIP_VISION",
     };
 
-    public static async Task<PreflightReport> RunAsync(ComfyClient client, string origin, JsonObject graph)
+    /// <param name="deferredUploads">
+/// 即将上传但尚未写入 ComfyUI input 目录的源图文件名（如远程 ComfyUI 在用户确认前不预上传）。
+/// 预检时对 LoadImage 的 image 下拉枚举跳过这些值，其余节点/参数照常校验。
+/// </param>
+    public static async Task<PreflightReport> RunAsync(ComfyClient client, string origin, JsonObject graph, IReadOnlyCollection<string>? deferredUploads = null)
     {
         var issues = new List<string>();
         var warnings = new List<string>();
@@ -82,7 +86,9 @@ public static class ComfyPreflight
                         continue;
                     }
                     if (isLink) continue;
-                    CheckValueAgainstSpec(label, key, val, spec, issues);
+                    bool deferred = deferredUploads is { Count: > 0 } && cls == "LoadImage" && key == "image"
+                        && val is JsonValue dv && dv.TryGetValue<string>(out string? dvName) && deferredUploads.Contains(dvName);
+                    CheckValueAgainstSpec(label, key, val, spec, issues, deferred);
                 }
             }
 
@@ -103,7 +109,7 @@ public static class ComfyPreflight
         return new PreflightReport(issues.Count == 0, issues, warnings, checkedNodes);
     }
 
-    private static void CheckValueAgainstSpec(string label, string key, JsonNode val, JsonNode? spec, List<string> issues)
+    private static void CheckValueAgainstSpec(string label, string key, JsonNode val, JsonNode? spec, List<string> issues, bool skipEnumCheck = false)
     {
         if (spec is not JsonArray sa || sa.Count == 0) return;
         JsonNode? first = sa[0];
@@ -111,6 +117,7 @@ public static class ComfyPreflight
         // 组合下拉框：[ [option1, option2...], { optional metadata } ]
         if (first is JsonArray options)
         {
+            if (skipEnumCheck) return;
             string actual = ScalarText(val);
             if (options.Count == 0)
             {

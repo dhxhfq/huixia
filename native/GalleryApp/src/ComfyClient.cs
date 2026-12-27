@@ -11,13 +11,26 @@ namespace GalleryApp;
 public sealed class ComfyClient
 {
     public const string DefaultOrigin = "http://127.0.0.1:8188";
-    private static readonly HttpClient Http = CreateClient();
+    private const long MaxViewBytes = 256L * 1024 * 1024;
+    private static readonly HttpClient Http = CreateClient(TimeSpan.FromSeconds(8));
+    private static readonly HttpClient LongHttp = CreateClient(TimeSpan.FromMinutes(3));
     private readonly ConcurrentDictionary<string, (DateTime AtUtc, string Json)> _objCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(TimeSpan timeout)
     {
         var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = true };
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+        return new HttpClient(handler) { Timeout = timeout };
+    }
+
+    /// <summary>origin 是否指向本机回环地址（remote 地址意味着源图上传会离开本机，需要在界面显式提示）。</summary>
+    public static bool IsLoopbackOrigin(string origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        if (uri.IsLoopback) return true;
+        string host = uri.Host;
+        return host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+            || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || host.Equals("::1", StringComparison.OrdinalIgnoreCase);
     }
 
     public static string GetOrigin(GalleryDb db)
@@ -107,6 +120,14 @@ public sealed class ComfyClient
         return r.Json;
     }
 
+    /// <summary>清空指定 origin 的 /object_info 缓存（例如刚上传源图后，LoadImage 的可选文件列表需要刷新）。</summary>
+    public void InvalidateObjectCache(string origin)
+    {
+        string prefix = origin + "|";
+        foreach (string key in _objCache.Keys)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) _objCache.TryRemove(key, out _);
+    }
+
     public async Task<(bool Ok, string Json, string Error)> PostPromptAsync(string origin, object body)
     {
         try
@@ -129,6 +150,100 @@ public sealed class ComfyClient
         if (string.IsNullOrWhiteSpace(promptId) || promptId.Length > 64) return null;
         var r = await GetRawAsync(origin, "/history/" + Uri.EscapeDataString(promptId));
         return r.Ok ? r.Json : null;
+    }
+
+    /// <summary>上传源图到 ComfyUI 的 input 目录（POST /upload/image，multipart）。同名（内容哈希）覆盖写入，天然去重。</summary>
+    public async Task<(bool Ok, string Name, string Error)> UploadImageAsync(string origin, string filePath, string uploadName)
+    {
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var fileContent = new StreamContent(fs);
+            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            content.Add(fileContent, "image", uploadName);
+            content.Add(new StringContent("true"), "overwrite");
+            content.Add(new StringContent("input"), "type");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            using var resp = await LongHttp.PostAsync(origin + "/upload/image", content, cts.Token);
+            string text = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode) return (false, "", $"ComfyUI 返回 HTTP {(int)resp.StatusCode}：{Shorten(text)}");
+            string name = uploadName;
+            try
+            {
+                using var doc = JsonDocument.Parse(text);
+                string n = doc.RootElement.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                string sub = doc.RootElement.TryGetProperty("subfolder", out var sEl) ? sEl.GetString() ?? "" : "";
+                if (n.Length > 0) name = sub.Length > 0 ? sub.TrimEnd('/') + "/" + n : n;
+            }
+            catch { }
+            return (true, name, "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException)
+        {
+            return (false, "", "上传源图到 ComfyUI 失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>通过 GET /view 把 ComfyUI 输出图取回本地字节（用于输出目录不在绑定范围时的结果回收）。</summary>
+    public async Task<(bool Ok, byte[] Bytes, string Error)> GetViewBytesAsync(string origin, string filename, string subfolder, string type)
+    {
+        try
+        {
+            string url = $"{origin}/view?filename={Uri.EscapeDataString(filename)}&subfolder={Uri.EscapeDataString(subfolder)}&type={Uri.EscapeDataString(type)}";
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            using var resp = await LongHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (!resp.IsSuccessStatusCode) return (false, Array.Empty<byte>(), $"下载输出图失败：HTTP {(int)resp.StatusCode}");
+            if (resp.Content.Headers.ContentLength is long len && len > MaxViewBytes) return (false, Array.Empty<byte>(), "输出图超过 256MB 上限");
+            using var ms = new MemoryStream();
+            using var stream = await resp.Content.ReadAsStreamAsync(cts.Token);
+            byte[] buf = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buf.AsMemory(0, buf.Length), cts.Token)) > 0)
+            {
+                if (ms.Length + read > MaxViewBytes) return (false, Array.Empty<byte>(), "输出图超过 256MB 上限");
+                ms.Write(buf, 0, read);
+            }
+            return (true, ms.ToArray(), "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException)
+        {
+            return (false, Array.Empty<byte>(), "下载输出图失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>从 ComfyUI 等待队列中删除指定任务（POST /queue {"delete":[prompt_id]}），不影响正在运行的任务。</summary>
+    public async Task<(bool Ok, string Error)> DeleteFromQueueAsync(string origin, string promptId)
+    {
+        try
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(new { delete = new[] { promptId } }), System.Text.Encoding.UTF8, "application/json");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var resp = await Http.PostAsync(origin + "/queue", content, cts.Token);
+            if (!resp.IsSuccessStatusCode) return (false, $"ComfyUI 返回 HTTP {(int)resp.StatusCode}");
+            return (true, "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            return (false, "连接 ComfyUI 失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>中断 ComfyUI 当前正在执行的任务（POST /interrupt）。调用方必须先确认运行中的任务属于本软件。</summary>
+    public async Task<(bool Ok, string Error)> InterruptAsync(string origin)
+    {
+        try
+        {
+            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var resp = await Http.PostAsync(origin + "/interrupt", content, cts.Token);
+            if (!resp.IsSuccessStatusCode) return (false, $"ComfyUI 返回 HTTP {(int)resp.StatusCode}");
+            return (true, "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            return (false, "连接 ComfyUI 失败：" + ex.Message);
+        }
     }
 
     private static string Shorten(string s) => s.Length > 300 ? s[..300] + "…" : s;
