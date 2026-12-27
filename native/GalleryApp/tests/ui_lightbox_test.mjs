@@ -113,10 +113,63 @@ try {
     key('ArrowRight');
     await sleep(700);
     const afterNext = { title: norm(document.getElementById('lbTitle')), scale: scaleOf(), label: norm(document.getElementById('lbZoomLabel')), transform: img.style.transform || '' };
-    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }));
+    // 点空白退出必须是一次真实按压（pointerdown + click）落在空白上
+    const tap = (el, x, y) => {
+      if (el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y })) === false) return;
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    };
+    // 放大后单击图片（不拖动）：不应误关灯箱
+    document.getElementById('zoomInBtn').click();
+    await sleep(80);
+    document.getElementById('zoomInBtn').click();
+    await sleep(80);
+    const zr = img.getBoundingClientRect();
+    tap(img, zr.left + zr.width / 2, zr.top + zr.height / 2);
+    await sleep(150);
+    const imageTapKeptOpen = !document.getElementById('lightbox').hidden;
+    // 点详情面板空白：不应关闭
+    const panel = document.querySelector('.detail-panel');
+    const pr = panel.getBoundingClientRect();
+    tap(panel, pr.left + 8, pr.bottom - 6);
+    await sleep(120);
+    const panelTapKeptOpen = !document.getElementById('lightbox').hidden;
+    // 点缩放工具条两侧的空白留白：应关闭
+    const bar = document.getElementById('lbZoomBar').getBoundingClientRect();
+    const viewer = document.querySelector('.lightbox-viewer').getBoundingClientRect();
+    const blankBesideBar = document.elementFromPoint(viewer.left + 12, bar.top + bar.height / 2);
+    const blankTarget = blankBesideBar ? (blankBesideBar.id || blankBesideBar.className || blankBesideBar.tagName) + '' : '';
+    let guard = null;
+    if (blankBesideBar) {
+      tap(blankBesideBar, viewer.left + 12, bar.top + bar.height / 2);
+      await sleep(200);
+      // 工具条两侧留白也算空白：应能关闭
+      const blankGone = document.getElementById('lightbox').hidden;
+      // 刚从“点空白关闭”起 400ms 内落在底层卡片上的点击应被吞掉，防止连点/双击立刻又把灯箱打开
+      let guarded = null, reopenedAfterGuard = null;
+      if (blankGone) {
+        const firstCard = document.querySelector('#grid [data-fullpath]');
+        firstCard.click();
+        await sleep(120);
+        guarded = document.getElementById('lightbox').hidden;
+        await sleep(450);
+        firstCard.click();
+        await sleep(600);
+        reopenedAfterGuard = !document.getElementById('lightbox').hidden;
+        document.getElementById('backBtn').click();
+        await sleep(300);
+      } else {
+        document.getElementById('backBtn').click();
+        await sleep(300);
+      }
+      guard = { target: blankTarget, blankGone, guarded, reopenedAfterGuard };
+    }
+    try { document.getElementById('zoomFitBtn').click(); } catch {}
+    await sleep(100);
+    const sr = stage.getBoundingClientRect();
+    tap(stage, sr.left + 10, sr.top + 10);
     await sleep(250);
     const blankClosed = document.getElementById('lightbox').hidden;
-    return { initial, afterWheel, afterBtnIn, afterBtnOut, afterDblFit, afterDblZoom, afterPlus, afterMinus, afterActual, beforeNext, afterNext, blankClosed };
+    return { initial, afterWheel, afterBtnIn, afterBtnOut, afterDblFit, afterDblZoom, afterPlus, afterMinus, afterActual, beforeNext, afterNext, imageTapKeptOpen, panelTapKeptOpen, guard, blankClosed };
   })()`);
 
   // 2. 单张移到回收站：保持灯箱并跳到下一张；回收站单张恢复：连续浏览并在空列表时关闭
@@ -143,7 +196,7 @@ try {
       document.getElementById('confirmOkBtn').click();
       return { title, open };
     };
-    if (!document.getElementById('lightbox').hidden) { document.getElementById('lightbox').click(); await sleep(200); }
+    if (!document.getElementById('lightbox').hidden) { document.getElementById('backBtn').click(); await sleep(200); }
     document.querySelector('#grid [data-fullpath]').click();
     await sleep(800);
     const first = norm(document.getElementById('lbTitle'));
@@ -169,7 +222,7 @@ try {
       recycleCount: norm(document.getElementById('recycleCount')), stat: norm(document.getElementById('stat')),
     };
     // 关闭灯箱，进入回收站；单张恢复应保持灯箱并显示下一张回收站图片，最后一张恢复后列表为空才关闭
-    document.getElementById('lightbox').click();
+    document.getElementById('backBtn').click();
     await sleep(200);
     document.querySelector('#sideNav [data-view="recycle"]').click();
     await sleep(800);
@@ -207,7 +260,7 @@ try {
       while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch {} await sleep(120); }
       return false;
     };
-    if (!document.getElementById('lightbox').hidden) { document.getElementById('lightbox').click(); await sleep(200); }
+    if (!document.getElementById('lightbox').hidden) { document.getElementById('backBtn').click(); await sleep(200); }
     const card = document.querySelector('#grid [data-fullpath]');
     const path = card.dataset.fullpath;
     const apiFavorite = async () => {
@@ -231,7 +284,7 @@ try {
     await sleep(200);
     const badgeAfterToggle = badge();
     const apiAfterToggle = await apiFavorite();
-    document.getElementById('lightbox').click();
+    document.getElementById('backBtn').click();
     await sleep(200);
     const badgeAfterClose = badge();
     card.click();
@@ -241,7 +294,7 @@ try {
     await sleep(200);
     const badgeRestored = badge();
     const apiRestored = await apiFavorite();
-    document.getElementById('lightbox').click();
+    document.getElementById('backBtn').click();
     await sleep(200);
     return {
       initialActive, initialBadge, nextActive, toggled, badgeAfterToggle, apiAfterToggle,
@@ -275,7 +328,9 @@ const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.lab
   && z.afterDblFit?.scale === 1 && z.afterDblFit.label === '100%' && z.afterDblFit.fitDisabled
   && z.afterDblZoom?.scale > 2 && z.afterPlus?.scale > z.afterDblZoom.scale && z.afterMinus?.scale < z.afterPlus.scale
   && z.afterActual?.scale === 1 && z.afterActual.label === '100%' && z.afterActual.transform === ''
-  && z.beforeNext?.scale > 1 && z.afterNext?.title === 'huixia_fixture_218.png' && z.afterNext.scale === 1 && z.afterNext.label === '100%' && z.afterNext.transform === '';
+  && z.beforeNext?.scale > 1 && z.afterNext?.title === 'huixia_fixture_218.png' && z.afterNext.scale === 1 && z.afterNext.label === '100%' && z.afterNext.transform === ''
+  && z.imageTapKeptOpen === true && z.panelTapKeptOpen === true
+  && z.guard?.blankGone === true && z.guard?.guarded === true && z.guard?.reopenedAfterGuard === true;
 const sOk = s.first === 'huixia_fixture_219.png' && s.zoomBeforeDelete > 1
   && s.c1?.open && s.c1.title === '移到回收站'
   && s.after1?.moved && s.after1.open && s.after1.title === 'huixia_fixture_218.png' && s.after1.scale === 1 && s.after1.label === '100%'

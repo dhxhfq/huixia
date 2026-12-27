@@ -102,7 +102,7 @@ try {
     const text = document.querySelector('#shortcutsBody')?.innerText || '';
     const exportedPath = document.querySelector('#shortcutsBody .workflow-pre')?.textContent || '';
     document.getElementById('shortcutsCloseBtn').click();
-    document.getElementById('lightbox').click();
+    document.getElementById('backBtn').click();
     return { text: text.slice(0, 120), exportedPath };
   })()`);
   if (results.cleanExport.exportedPath && fs.existsSync(results.cleanExport.exportedPath)) {

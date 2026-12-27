@@ -121,7 +121,7 @@ try {
     await new Promise(r => setTimeout(r, 1500));
     const text = host?.innerText || '';
     document.getElementById('shortcutsCloseBtn').click();
-    if (!document.getElementById('lightbox').hidden) document.getElementById('lightbox').click();
+    if (!document.getElementById('lightbox').hidden) document.getElementById('backBtn').click();
     return { hasHost: Boolean(host), originValue: input?.value, connectedOk: text.includes('连接成功'), textSnippet: text.slice(0, 160) };
   })()`);
 } catch (e) {

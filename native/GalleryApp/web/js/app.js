@@ -3,7 +3,7 @@ import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, re
 import { refreshOriginMap, state, uiHooks } from './state.js';
 import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
 import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, enterBatchModePreserve, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
-import { copyText, fitLightbox, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent, wasLightboxDrag, zoomLightboxIn, zoomLightboxOut } from './lightbox.js';
+import { copyText, fitLightbox, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent, zoomLightboxIn, zoomLightboxOut } from './lightbox.js';
 import { initSearchController, loadImages, clearAllFilters, addTagCondition, updatePagerUI, renderLoadedFiles, probeTotal, reloadImagesPreservingCount } from './search_controller.js';
 import { initSidebar, loadFolderTree, loadCollectionsList, renderSideStatusList, highlightSideNav } from './sidebar.js';
 import { initBatchExtra } from './batch_extra.js';
@@ -29,6 +29,15 @@ export function registerViewLoader(name, fn) { viewLoaders[name] = fn; }
 
 let lastClickedIndex = null;
 let autoSyncBusy = false;
+// 通过点空白关闭灯箱后，短时间内屏蔽落在底层卡片上的后续点击（防止连点 / 双击直接关闭又立刻重开灯箱）
+let lightboxBlankClosedAt = 0;
+const LIGHTBOX_BLANK_CLOSE_GUARD_MS = 400;
+// 灯箱里这些区域属于可交互内容，点击不触发“点空白退出”；其余（遮罩、舞台空白、查看器留白/工具条两侧留白）都算空白
+const LIGHTBOX_INTERACTIVE_SELECTOR = '.detail-panel, .lightbox-image, .lightbox-nav, .lightbox-zoom-bar, button, a, input, select, textarea, label, summary, details, .lb-lineage';
+function isLightboxBlankTarget(target) {
+  if (!target || target.nodeType !== 1 || !elements.lightbox.contains(target)) return false;
+  return !target.closest(LIGHTBOX_INTERACTIVE_SELECTOR);
+}
 
 function updateBatchUI() {
   setBatchSelection(state.selectedPaths.size, state.files.length);
@@ -324,9 +333,28 @@ function bindEvents() {
   elements.toRecycleBtn.addEventListener('click', () => { void moveToRecycle(); });
   elements.restoreBtn.addEventListener('click', () => { void restoreFile(); });
   elements.purgeBtn.addEventListener('click', () => { void purgeFile(); });
+  // 点空白退出：以 pointerdown 时的落点判断是否点在空白处。
+  // 不能只看 click 的 target——缩放后拖动图片会启用指针捕获，click 的 target 会被重定向成舞台，导致“点图片也退出”
+  // 或反过来误判空白；同时去掉拖动后的 350ms 黑窗，拖完马上点空白也能退出。
+  let lightboxBlankPointerDown = false;
+  elements.lightbox.addEventListener('pointerdown', (e) => {
+    lightboxBlankPointerDown = e.button === 0 && isLightboxBlankTarget(e.target);
+  }, true);
   elements.lightbox.addEventListener('click', (e) => {
-    if (e.target === elements.lightbox || (e.target === elements.lbStage && !wasLightboxDrag())) hideLightbox();
+    const wasBlankDown = lightboxBlankPointerDown;
+    lightboxBlankPointerDown = false;
+    if (!wasBlankDown || !isLightboxBlankTarget(e.target)) return;
+    lightboxBlankClosedAt = performance.now();
+    hideLightbox();
+    e.stopPropagation();
   });
+  // 捕获阶段吞掉关闭后紧接着落在卡片上的那一下点击（双击空白关闭时第二次点击会命中底下的卡片/图片并重新打开灯箱）
+  document.addEventListener('click', (e) => {
+    if (elements.lightbox.hidden && performance.now() - lightboxBlankClosedAt < LIGHTBOX_BLANK_CLOSE_GUARD_MS) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
   elements.prevBtn.addEventListener('click', () => moveSelection(-1));
   elements.nextBtn.addEventListener('click', () => moveSelection(1));
   elements.copyPosBtn.addEventListener('click', () => { void copyText(elements.lbPos.textContent, '正向提示词'); });

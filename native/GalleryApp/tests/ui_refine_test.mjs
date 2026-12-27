@@ -101,7 +101,7 @@ try {
     const modal = document.getElementById('shortcutsModal');
     if (!modal.hidden) document.getElementById('shortcutsCloseBtn').click();
     const lb = document.getElementById('lightbox');
-    if (!lb.hidden) lb.click();
+    if (!lb.hidden) document.getElementById('backBtn').click();
     const lineage = document.getElementById('lbLineage');
     return {
       modalHidden: modal.hidden, lightboxHidden: lb.hidden,
