@@ -152,6 +152,34 @@ public sealed partial class GalleryDb : IDisposable
               key TEXT PRIMARY KEY,
               value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS refine_jobs(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              source_path TEXT NOT NULL COLLATE NOCASE,
+              mode TEXT NOT NULL,
+              params_json TEXT NOT NULL DEFAULT '{}',
+              upload_name TEXT NOT NULL DEFAULT '',
+              comfy_prompt_id TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'queued',
+              error TEXT NOT NULL DEFAULT '',
+              outputs_json TEXT NOT NULL DEFAULT '[]',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              finished_at INTEGER NOT NULL DEFAULT 0,
+              notified INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_refine_jobs_status ON refine_jobs(status);
+            CREATE INDEX IF NOT EXISTS idx_refine_jobs_created ON refine_jobs(created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS image_lineage(
+              child_path TEXT PRIMARY KEY COLLATE NOCASE,
+              parent_path TEXT NOT NULL COLLATE NOCASE,
+              job_id INTEGER NOT NULL DEFAULT 0,
+              mode TEXT NOT NULL DEFAULT '',
+              params_json TEXT NOT NULL DEFAULT '{}',
+              created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_lineage_parent ON image_lineage(parent_path);
             """);
     }
 

@@ -19,7 +19,7 @@ public static class LibraryEndpoints
             var q = new SearchQuery
             {
                 Keyword = GetStr(root, "keyword", ""),
-                FolderPaths = GetStrList(root, "folder_paths").Count > 0 ? GetStrList(root, "folder_paths") : db.GetBoundDirs(),
+                FolderPaths = GetStrList(root, "folder_paths").Count > 0 ? GetStrList(root, "folder_paths") : PathSafety.GetGalleryRoots(db),
                 Folder = GetStr(root, "folder", ""),
                 CollectionId = root.TryGetProperty("collection_id", out var cidEl) && cidEl.ValueKind == JsonValueKind.Number && cidEl.TryGetInt64(out long cid) ? cid : null,
                 AndTagIds = GetLongList(root, "and_tags"),
@@ -37,9 +37,10 @@ public static class LibraryEndpoints
                 Offset = Math.Max(0, GetInt(root, "offset", 0)),
                 Limit = Math.Clamp(GetInt(root, "limit", 200), 1, 200),
             };
-            // 即便前端显式传入 folder_paths，也强制限定在当前已绑定目录内（未传则取全部绑定目录）
-            q.FolderPaths = FilterToBound(q.FolderPaths, db.GetBoundDirs());
-            if (q.FolderPaths.Count == 0 && string.IsNullOrEmpty(q.Folder)) q.FolderPaths = db.GetBoundDirs();
+            // 即便前端显式传入 folder_paths，也强制限定在图库扫描根目录内（已绑定目录 + 系统托管细化目录；未传则取全部）
+            var galleryRoots = PathSafety.GetGalleryRoots(db);
+            q.FolderPaths = FilterToBound(q.FolderPaths, galleryRoots);
+            if (q.FolderPaths.Count == 0 && string.IsNullOrEmpty(q.Folder)) q.FolderPaths = galleryRoots;
 
             var res = db.SearchAdvanced(q);
             var files = res.Items.Select(ToFileDto).ToList();
@@ -62,7 +63,7 @@ public static class LibraryEndpoints
             var q = new SearchQuery
             {
                 Keyword = GetStr(root, "keyword", ""),
-                FolderPaths = FilterToBound(GetStrList(root, "folder_paths").Count > 0 ? GetStrList(root, "folder_paths") : db.GetBoundDirs(), db.GetBoundDirs()),
+                FolderPaths = FilterToBound(GetStrList(root, "folder_paths").Count > 0 ? GetStrList(root, "folder_paths") : PathSafety.GetGalleryRoots(db), PathSafety.GetGalleryRoots(db)),
                 Folder = GetStr(root, "folder", ""),
                 CollectionId = root.TryGetProperty("collection_id", out var cidEl) && cidEl.ValueKind == JsonValueKind.Number && cidEl.TryGetInt64(out long cid) ? cid : null,
                 AndTagIds = GetLongList(root, "and_tags"),
@@ -75,7 +76,7 @@ public static class LibraryEndpoints
                 FavoriteOnly = GetBool(root, "favorite_only", false),
                 Sort = GetStr(root, "sort", "newest"),
             };
-            if (q.FolderPaths.Count == 0 && string.IsNullOrEmpty(q.Folder)) q.FolderPaths = db.GetBoundDirs();
+            if (q.FolderPaths.Count == 0 && string.IsNullOrEmpty(q.Folder)) q.FolderPaths = PathSafety.GetGalleryRoots(db);
             var groups = db.GetGroupedSearch(q, groupBy);
             await WriteJsonAsync(ctx, new
             {
@@ -215,6 +216,8 @@ public static class LibraryEndpoints
                 string full = Path.GetFullPath(p).TrimEnd('\\', '/');
                 if (PathSafety.IsSameOrUnder(full, PathSafety.RecycleDir))
                     throw new ArgumentException("回收站目录不能加入图库扫描范围");
+                if (PathSafety.IsInRefined(full))
+                    throw new ArgumentException("细化结果目录由绘匣自动管理，无需手动绑定");
                 var dirs = db.GetBoundDirs().ToList();
                 if (op == "add")
                 {

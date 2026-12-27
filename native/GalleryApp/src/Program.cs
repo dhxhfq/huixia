@@ -102,6 +102,7 @@ internal static class AppPaths
     public static string NativeDataDir = "";
     public static string ThumbDir = "";
     public static string RecycleDir = "";
+    public static string RefinedDir = "";
     public static string ExportsDir = "";
     public static string? LegacyIibDbPath;
     public static string SingleInstanceMutexName = DefaultMutexName;
@@ -140,6 +141,8 @@ internal static class AppPaths
         RecycleDir = string.IsNullOrWhiteSpace(recycleEnv)
             ? Path.Combine(DataDir, "recycle")
             : Path.GetFullPath(recycleEnv);
+        // ComfyUI 细化结果由绘匣系统托管：ComfyUI 输出目录未被绑定时，结果图通过 /view 下载到这里并纳入图库索引
+        RefinedDir = Path.Combine(DataDir, "refined");
         ExportsDir = Path.Combine(DataDir, "exports");
         LegacyIibDbPath = Env("HUIXIA_IIB_DB");
         string defaultData = Path.Combine(
@@ -151,8 +154,9 @@ internal static class AppPaths
         Directory.CreateDirectory(NativeDataDir);
         Directory.CreateDirectory(ThumbDir);
         Directory.CreateDirectory(RecycleDir);
-        PathSafety.Configure(RecycleDir);
-        Log($"Paths: mode={DataMode}, data={DataDir}, recycle={RecycleDir}, projectRoot={ProjectRoot}");
+        Directory.CreateDirectory(RefinedDir);
+        PathSafety.Configure(RecycleDir, RefinedDir);
+        Log($"Paths: mode={DataMode}, data={DataDir}, recycle={RecycleDir}, refined={RefinedDir}, projectRoot={ProjectRoot}");
         Log($"Native gallery data ready: {NativeDataDir}");
     }
 

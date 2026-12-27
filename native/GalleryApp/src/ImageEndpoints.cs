@@ -13,7 +13,7 @@ public static class ImageEndpoints
     public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db, SyncService sync)
     {
         routes["GET /global_setting"] = async ctx =>
-            await WriteJsonAsync(ctx, new { extra_paths = db.GetBoundDirs().Select(d => new { path = d, types = new[] { "scanned" } }).ToList() });
+            await WriteJsonAsync(ctx, new { extra_paths = PathSafety.GetGalleryRoots(db).Select(d => new { path = d, types = new[] { "scanned" } }).ToList() });
 
         routes["GET /db/basic_info"] = async ctx =>
             await WriteJsonAsync(ctx, new { tags = db.GetBasicInfoTags().Select(t => new { id = t.Id, name = t.Name, type = t.Type, count = t.Count }).ToList() });
@@ -68,8 +68,8 @@ public static class ImageEndpoints
         {
             string folder = Query(ctx, "folder_path");
             var list = new List<object>();
-            // 只允许列出回收站或已绑定扫描目录，防止通过 folder_path 枚举任意磁盘目录
-            if (Directory.Exists(folder) && (PathSafety.IsInRecycle(folder) || PathSafety.IsInBoundDir(db, folder)))
+            // 只允许列出回收站、已绑定扫描目录或系统托管的细化结果目录，防止通过 folder_path 枚举任意磁盘目录
+            if (Directory.Exists(folder) && (PathSafety.IsInRecycle(folder) || PathSafety.IsInBoundDir(db, folder) || PathSafety.IsInRefined(folder)))
             {
                 foreach (var fp in Directory.EnumerateFiles(folder).OrderByDescending(File.GetLastWriteTime))
                 {
@@ -93,7 +93,7 @@ public static class ImageEndpoints
             using var doc = await ReadJsonAsync(ctx);
             JsonElement root = doc.RootElement;
             string surstr = GetStr(root, "surstr", "");
-            var folders = root.TryGetProperty("folder_paths", out var fpEl) && fpEl.ValueKind == JsonValueKind.Array ? GetStrList(root, "folder_paths") : db.GetBoundDirs();
+            var folders = root.TryGetProperty("folder_paths", out var fpEl) && fpEl.ValueKind == JsonValueKind.Array ? GetStrList(root, "folder_paths") : PathSafety.GetGalleryRoots(db);
             var tags = GetLongList(root, "and_tags");
             int.TryParse(GetStr(root, "cursor", "0"), out int offset);
             int size = GetInt(root, "size", 200);
@@ -134,13 +134,14 @@ public static class ImageEndpoints
                 await WriteTextAsync(ctx, "目标目录不在允许范围（仅绑定扫描目录或回收站）", 400);
                 return;
             }
-            // 源路径白名单：只允许移动绑定目录或回收站内的文件，杜绝通过接口搬运任意磁盘文件
+            // 源路径白名单：只允许移动绑定目录、回收站或系统托管细化目录内的文件，杜绝通过接口搬运任意磁盘文件
+            // （目标目录仍只允许绑定目录或回收站，不允许把文件移入细化目录）
             foreach (var src in paths)
             {
                 string srcFull = PathSafety.Normalize(src);
-                if (srcFull.Length == 0 || !(PathSafety.IsInRecycle(srcFull) || PathSafety.IsInBoundDir(db, srcFull)))
+                if (srcFull.Length == 0 || !(PathSafety.IsInRecycle(srcFull) || PathSafety.IsInBoundDir(db, srcFull) || PathSafety.IsInRefined(srcFull)))
                 {
-                    await WriteTextAsync(ctx, $"源文件不在允许范围（仅绑定扫描目录或回收站）：{Path.GetFileName(src)}", 400);
+                    await WriteTextAsync(ctx, $"源文件不在允许范围（仅绑定扫描目录、回收站或细化结果目录）：{Path.GetFileName(src)}", 400);
                     return;
                 }
             }
@@ -225,7 +226,7 @@ public static class ImageEndpoints
         {
             using var doc = await ReadJsonAsync(ctx);
             string p = GetStr(doc.RootElement, "path", "");
-            if (!(IsAllowedImageFile(db, p) || PathSafety.IsInBoundDir(db, p) || PathSafety.IsInRecycle(p)))
+            if (!(IsAllowedImageFile(db, p) || PathSafety.IsInBoundDir(db, p) || PathSafety.IsInRecycle(p) || PathSafety.IsInRefined(p)))
             {
                 await WriteTextAsync(ctx, "路径不在允许范围", 400);
                 return;

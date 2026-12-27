@@ -13,7 +13,7 @@ public sealed class SyncService
         if (!Monitor.TryEnter(_gate)) return;
         try
         {
-            var boundDirs = _db.GetBoundDirs().Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
+            var boundDirs = PathSafety.GetGalleryRoots(_db).Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
             var current = new Dictionary<string, FileInfo>(StringComparer.OrdinalIgnoreCase);
             var opts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, AttributesToSkip = 0 };
 
@@ -81,7 +81,11 @@ public sealed class SyncService
             }
 
             var stillStale = known.Keys.Where(p => !current.ContainsKey(p)).ToList();
-            if (stillStale.Count > 0) _db.RemoveImages(stillStale);
+            if (stillStale.Count > 0)
+            {
+                _db.RemoveImages(stillStale);
+                _db.RemoveLineageForChildren(stillStale); // 结果图文件已不在磁盘上：移除其血缘记录
+            }
 
             int added = 0;
             foreach (var (path, fi) in current)
