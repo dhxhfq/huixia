@@ -231,6 +231,7 @@ def main() -> int:
             os.path.join(NATIVE, "test_library_api.py"),
             os.path.join(NATIVE, "test_workflow_api.py"),
             os.path.join(NATIVE, "test_p0_p1.py"),
+            os.path.join(NATIVE, "test_refine_api.py"),
         ]
         for script in backend_tests:
             if not run_one(script, env, ROOT):
@@ -256,6 +257,7 @@ def main() -> int:
                 "ui_recipe_test.mjs",
                 "ui_compare_test.mjs",
                 "ui_comfy_test.mjs",
+                "ui_refine_test.mjs",
                 "ui_persistence_test.mjs",
             ]
             for name in ui_tests:
