@@ -33,6 +33,7 @@ python native/test_comfy_api.py
 - **ComfyUI 护栏**：`/api/comfy/queue` 与 `/api/refine/queue` 都在服务端强制二次预检，失败返回 400 且不调用 ComfyUI `/prompt`；不修改 ComfyUI 配置文件、不重启 ComfyUI。
 - **细化闭环约束**：`RefineGraphBuilder` 使用固定模板构图（img2img / upscale），不改造源图工作流、永不改写源图；提交前必须上传源图（本机先传，远程地址仅在用户确认后上传，prepare 时用 `deferredUploads` 跳过 LoadImage 枚举校验）；结果优先认领绑定目录中的输出、其次按名匹配近期入库图片、最后 `/view` 下载到 `refined\<日期>\` 并入库；`RefineJobTracker` 是单飞循环，离线时保持任务状态不变，运行中取消必须先确认 `/queue` 里运行的就是本任务才发 `/interrupt`；重试沿用落库的实际 seed。
 - **SQL**：全部参数化；`LIKE ... ESCAPE '|'` 配合 `EscapeLike`（不要用反斜杠转义）。
+- **工作流状态**：固定 3 档（1 精选通过 / 2 淘汰 / 3 待精修，0 为清除），后端只接受 0–3；旧库 4/5 在 `EnsureSystemSchema` 中迁移到 3。状态元数据（label / action / hint）唯一来源是前端 `view.js` 的 `STATUS_META`，新增或调整状态需同步后端校验、迁移与 `STATUS_META`。
 
 ## 测试约定
 

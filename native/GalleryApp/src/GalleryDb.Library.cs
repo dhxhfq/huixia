@@ -13,7 +13,7 @@ public sealed partial class GalleryDb
         if (paths == null || paths.Count == 0) return;
         if (paths.Count > MaxBatchSize) throw new ArgumentException($"单次批量操作最多 {MaxBatchSize} 张");
         if (rating is < 0 or > 5) throw new ArgumentException("评分必须在 0–5 之间");
-        if (status is < 0 or > 5) throw new ArgumentException("状态值必须在 0–5 之间");
+        if (status is < 0 or > 3) throw new ArgumentException("状态值必须在 0–3 之间（1 精选通过 / 2 淘汰 / 3 待精修）");
         long now = DateTime.UtcNow.Ticks;
 
         using var conn = Open();

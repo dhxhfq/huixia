@@ -114,3 +114,14 @@ body.dark .refine-job-error { color: #ff9e8f; }
 .lb-lineage .lineage-thumb-btn { border: none; background: transparent; padding: 0; cursor: pointer; flex: none; }
 .lb-lineage .lineage-thumb-btn img { width: 48px; height: 48px; object-fit: cover; border-radius: 5px; border: 1px solid var(--border); display: block; background: #141619; }
 .lb-lineage .lineage-link { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-size: 12px; text-decoration: underline; text-align: left; word-break: break-all; }
+
+/* 工作流状态（3 档：精选通过 / 淘汰 / 待精修），每档带对应的处理方式 */
+.side-status-item { flex-direction: column; align-items: stretch; gap: 1px; padding: 6px 10px; }
+.side-status-main { display: flex; align-items: center; gap: 2px; font-size: 13px; }
+.side-status-action { font-size: 11px; color: var(--muted); font-weight: 400; padding-left: 13px; line-height: 1.35; }
+.side-status-item.active .side-status-action { color: var(--accent); opacity: .85; }
+.status-hint-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 1.5; }
+.status-hint-bar[hidden] { display: none; }
+.status-hint-bar .status-swatch { flex-shrink: 0; }
+.ctx-hint { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.ctx-item:hover .ctx-hint, .ctx-item:focus-visible .ctx-hint { color: var(--accent); }

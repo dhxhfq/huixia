@@ -5,7 +5,7 @@ const ids = [
   'lbImg', 'lbTitle', 'lbPath', 'lbPos', 'lbNeg', 'lbParams', 'toast', 'searchBtn', 'clearBtn', 'refreshBtn',
   'lbStage', 'lbZoomBar', 'lbZoomLabel', 'zoomOutBtn', 'zoomInBtn', 'zoomFitBtn', 'zoomActualBtn',
   'prevBtn', 'nextBtn', 'copyPosBtn', 'copyAllBtn', 'openBtn', 'folderBtn', 'recycleCount',
-  'recycleBar', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
+  'recycleBar', 'statusHintBar', 'statusHintText', 'statusHintSwatch', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
   'favImageBtn', 'groupBtn', 'groupBySelect', 'confirmDialog', 'confirmTitle', 'confirmMessage', 'confirmCancelBtn',
   'confirmOkBtn', 'batchBtn', 'batchBar', 'batchStat', 'selectAllBtn', 'clearSelectionBtn', 'batchAlbumActions',
   'batchRecycleActions', 'batchRecycleBtn', 'batchRestoreBtn', 'batchPurgeBtn', 'batchBackBtn', 'backBtn',
@@ -21,16 +21,29 @@ const ids = [
 
 export const elements = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 
+// 工作流状态只保留 3 档，每档对应一个明确的下一步处理方式（随功能完善再扩展，不提前堆状态）
+// action：短标签（侧栏 / 右键菜单），hint：完整处理说明（状态提示条 / 检查器 / 悬停提示）
 export const STATUS_META = [
-  { id: 0, label: '无状态', color: '' },
-  { id: 1, label: '精选通过', color: '#1f9d55' },
-  { id: 2, label: '淘汰', color: '#d64545' },
-  { id: 3, label: '待审稿', color: '#d4a017' },
-  { id: 4, label: '待定', color: '#7c4dff' },
-  { id: 5, label: '待精修', color: '#2b7de9' },
+  { id: 0, label: '无状态', color: '', short: '无状态', action: '清除标记', hint: '还没有标记工作流状态' },
+  { id: 1, label: '精选通过', color: '#1f9d55', short: '精选', action: '定稿留用', hint: '定稿留用：收藏 / 加入虚拟相册 / 双图对比 / 导出工作流或干净副本' },
+  { id: 2, label: '淘汰', color: '#d64545', short: '淘汰', action: '移入回收站', hint: '移到回收站清理，不再保留（右键「移到回收站」或批量删除，需二次确认）' },
+  { id: 3, label: '待精修', color: '#2b7de9', short: '待精修', action: '去细化', hint: '用 ComfyUI 细化 / 放大：灯箱底部「细化 / 放大」或右键「ComfyUI 细化…」，结果回流后再定' },
 ];
 
 export const statusLabel = (id) => STATUS_META[Number(id)]?.label || '无状态';
+export const statusShort = (id) => STATUS_META[Number(id)]?.short || statusLabel(id);
+export const statusHint = (id) => STATUS_META[Number(id)]?.hint || '';
+
+// 状态提示条：仅当恰好筛选了某一个状态时显示该状态对应的处理方式
+export function updateStatusHintBar(statuses, visible = true) {
+  const bar = elements.statusHintBar;
+  if (!bar) return;
+  const one = visible && Array.isArray(statuses) && statuses.length === 1 ? STATUS_META[Number(statuses[0])] : null;
+  if (!one || one.id === 0) { bar.hidden = true; return; }
+  if (elements.statusHintSwatch) elements.statusHintSwatch.style.background = one.color;
+  if (elements.statusHintText) elements.statusHintText.textContent = `${one.label} · 处理方式：${one.hint}`;
+  bar.hidden = false;
+}
 
 const FOCUSABLE_SELECTOR = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 

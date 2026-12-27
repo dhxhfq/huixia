@@ -133,11 +133,15 @@ def main():
         req("/db/update_image_data", "POST", {})
 
         expect_http_error(lambda: req("/api/asset_meta", "POST", {"paths": [path1], "rating": 9}))
+        # 工作流状态精简为 3 档：旧值 4 / 5 一律拒绝
+        expect_http_error(lambda: req("/api/asset_meta", "POST", {"paths": [path1], "status": 4}))
+        expect_http_error(lambda: req("/api/asset_meta", "POST", {"paths": [path1], "status": 5}))
         expect_http_error(lambda: req("/api/collections/create", "POST", {"name": "   "}))
-        print("[OK] 非法参数（评分 9、空白相册名）均返回 400")
+        print("[OK] 非法参数（评分 9、状态 4/5、空白相册名）均返回 400")
 
         req("/api/asset_meta", "POST", {"paths": [path1, path2], "rating": 5, "status": 3, "comment": "自造测试备注词"})
         assert len(search(ratings=[5], folder=tdir)["files"]) >= 2
+        assert len(search(statuses=[3], folder=tdir)["files"]) >= 2, "状态 3（待精修）筛选失效"
         assert search(keyword="自造测试备注词")["total"] == 2
         print("[OK] 评分/状态/备注写入与筛选（含备注关键词搜索）通过")
 

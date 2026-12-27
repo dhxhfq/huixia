@@ -145,7 +145,7 @@ public static class LoraAndStatsService
             using var r = c.ExecuteReader();
             while (r.Read()) statusMap[r.GetInt32(0)] = r.GetInt64(1);
         }
-        for (int i = 1; i <= 5; i++) statusDist.Add(new { id = i, label = ViewStatusLabel(i), count = statusMap.GetValueOrDefault(i, 0) });
+        for (int i = 1; i <= 3; i++) statusDist.Add(new { id = i, label = ViewStatusLabel(i), count = statusMap.GetValueOrDefault(i, 0) });
 
         using (var c = conn.CreateCommand())
         {
@@ -192,6 +192,6 @@ public static class LoraAndStatsService
 
     private static string ViewStatusLabel(int id) => id switch
     {
-        1 => "精选通过", 2 => "淘汰", 3 => "待审稿", 4 => "待定", 5 => "待精修", _ => "无状态",
+        1 => "精选通过", 2 => "淘汰", 3 => "待精修", _ => "无状态",
     };
 }

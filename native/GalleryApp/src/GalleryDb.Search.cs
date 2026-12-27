@@ -146,7 +146,7 @@ public sealed partial class GalleryDb
         AddTagInclusionFilter(where, cmd, q.AndTagIds, true);
         AddTagInclusionFilter(where, cmd, q.NotTagIds, false);
 
-        var validStatus = q.Statuses.Where(s => s is >= 0 and <= 5).Distinct().ToList();
+        var validStatus = q.Statuses.Where(s => s is >= 0 and <= 3).Distinct().ToList();
         if (validStatus.Count > 0) where.Add(InClause("COALESCE(am.status,0)", "@st", validStatus, cmd));
 
         var validRatings = q.Ratings.Where(r => r is >= 0 and <= 5).Distinct().ToList();

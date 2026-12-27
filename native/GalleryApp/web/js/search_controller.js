@@ -1,6 +1,6 @@
 import { listRecycleFiles, searchAdvanced, getGroupedSearch, thumbnailUrl } from './api.js';
 import { PAGE_SIZE, state } from './state.js';
-import { clearError, elements, renderGrid, renderGroupedGrid, renderListTable, renderTagValues, setFavoriteOnly, showError, showToast, statusLabel } from './view.js';
+import { clearError, elements, renderGrid, renderGroupedGrid, renderListTable, renderTagValues, setFavoriteOnly, showError, showToast, statusLabel, updateStatusHintBar } from './view.js';
 import { h, clear } from './dom.js';
 
 let requestSeq = 0;
@@ -92,6 +92,7 @@ export function updatePagerUI() {
 export async function loadImages({ append = false } = {}) {
   if (append && state.mode === 'recycle') return;
   const reqId = ++requestSeq;
+  updateStatusHintBar(state.statuses, state.mode !== 'recycle');
   if (!append) { clearError(); if (elements.stat) elements.stat.textContent = '正在加载…'; }
   try {
     if (state.mode === 'recycle') {

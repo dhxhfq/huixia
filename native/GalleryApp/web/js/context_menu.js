@@ -52,7 +52,7 @@ function addItem(parent, item) {
     class: `ctx-item${item.danger ? ' danger' : ''}`,
     role: 'menuitem',
     disabled: Boolean(item.disabled),
-  }, h('span', { class: 'ctx-label', text: item.label }));
+  }, h('span', { class: 'ctx-label', text: item.label }), item.hint ? h('span', { class: 'ctx-hint', text: item.hint }) : null);
   btn.addEventListener('click', async (ev) => {
     ev.stopPropagation();
     if (btn.disabled) return;
@@ -120,6 +120,7 @@ function buildItems(file, index, targets) {
       label: `设为状态${multi ? `（${targets.length} 张）` : ''}`,
       submenu: STATUS_META.map((status) => ({
         label: `${!multi && Number(file.status) === status.id ? '✓ ' : ''}${status.label}`,
+        hint: status.action,
         action: () => applyStatus(targets, status.id),
       })),
     });

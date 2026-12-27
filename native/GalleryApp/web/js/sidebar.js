@@ -183,8 +183,13 @@ export function renderSideStatusList() {
   for (const s of STATUS_META.filter((x) => x.id > 0)) {
     const active = state.statuses.length === 1 && state.statuses[0] === s.id;
     host.appendChild(h('button', {
-      class: `nav-item${active ? ' active' : ''}`, style: 'padding:5px 8px;font-size:13px;',
+      class: `nav-item side-status-item${active ? ' active' : ''}`,
+      title: `${s.label} — 处理方式：${s.hint}`,
+      'aria-pressed': String(active),
+      dataset: { status: String(s.id) },
       on: { click: () => { state.statuses = [s.id]; if (window.__refreshFilterWidgets) window.__refreshFilterWidgets(); hOut.switchView('status', { keepFilters: true }); } },
-    }, h('span', null, h('span', { class: 'status-swatch', style: `background:${s.color}` }), statusLabel(s.id))));
+    },
+      h('span', { class: 'side-status-main' }, h('span', { class: 'status-swatch', style: `background:${s.color}` }), s.label),
+      h('span', { class: 'side-status-action', text: `→ ${s.action}` })));
   }
 }

@@ -86,6 +86,11 @@ public sealed partial class GalleryDb : IDisposable
             );
             CREATE INDEX IF NOT EXISTS idx_asset_meta_rating ON asset_meta(rating);
             CREATE INDEX IF NOT EXISTS idx_asset_meta_status ON asset_meta(status);
+            """);
+        // 工作流状态精简为 3 档：1 精选通过 / 2 淘汰 / 3 待精修。
+        // 旧版 4「待定」、5「待精修」合并进 3（幂等；旧 3「待审稿」沿用 3，语义同为待处理）。
+        Exec(conn, "UPDATE asset_meta SET status = 3 WHERE status IN (4, 5);");
+        Exec(conn, """
 
             CREATE TABLE IF NOT EXISTS collections(
               id INTEGER PRIMARY KEY AUTOINCREMENT,

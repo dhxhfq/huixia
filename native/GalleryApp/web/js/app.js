@@ -1,5 +1,5 @@
 import { getPrefs, getScanDirs, getVersion, listRecycleFiles, openImageFile, openImageFolder, savePrefs, thumbnailUrl, updateImageData, batchUserTags, batchFavorites, saveAssetMeta } from './api.js';
-import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, renderTagValues, setBatchSelection, setFavoriteOnly, setGroupByLora, setLoading, setMode, setRecycleCount, showError, showToast, trapFocus, updateSelection } from './view.js';
+import { clearError, elements, hideLightbox, initConfirm, renderScopeOptions, renderTagValues, setBatchSelection, setFavoriteOnly, setGroupByLora, setLoading, setMode, setRecycleCount, showError, showToast, STATUS_META, statusShort, trapFocus, updateSelection, updateStatusHintBar } from './view.js';
 import { refreshOriginMap, state, uiHooks } from './state.js';
 import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
 import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, enterBatchModePreserve, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
@@ -173,6 +173,7 @@ async function autoSyncNewImages() {
 
 function refreshFilterWidgets() {
   renderSideStatusList();
+  updateStatusHintBar(state.statuses, state.mode !== 'recycle');
   // 评分与状态多选芯片高亮同步
   for (const btn of elements.ratingChips?.querySelectorAll('button[data-val]') || []) {
     const v = Number(btn.dataset.val);
@@ -195,14 +196,14 @@ function buildRatingAndStatusChips() {
       on: { click: () => { const arr = state.ratings; state.ratings = arr.includes(ro.v) ? arr.filter((x) => x !== ro.v) : [...arr, ro.v]; refreshFilterWidgets(); void loadImages(); } },
     }));
   }
-  for (const s of [1, 2, 3, 4, 5]) {
+  for (const s of STATUS_META.filter((x) => x.id > 0)) {
     elements.statusChips?.appendChild(h('button', {
-      type: 'button', class: 'mini-chip', text: statusNameShort(s), dataset: { val: s }, 'aria-pressed': 'false',
-      on: { click: () => { const arr = state.statuses; state.statuses = arr.includes(s) ? arr.filter((x) => x !== s) : [...arr, s]; refreshFilterWidgets(); void loadImages(); } },
+      type: 'button', class: 'mini-chip', text: s.short, title: `${s.label}：${s.hint}`, dataset: { val: s.id }, 'aria-pressed': 'false',
+      on: { click: () => { const arr = state.statuses; state.statuses = arr.includes(s.id) ? arr.filter((x) => x !== s.id) : [...arr, s.id]; refreshFilterWidgets(); void loadImages(); } },
     }));
   }
 }
-function statusNameShort(id) { return ({ 1: '精选', 2: '淘汰', 3: '待审', 4: '待定', 5: '精修' })[id] || String(id); }
+function statusNameShort(id) { return statusShort(id); }
 
 async function applyStatusToTarget(status) {
   if (state.mode === 'recycle') return;
@@ -224,7 +225,7 @@ function showShortcutsHelp() {
   openCustomModal('键盘快捷键速查', (box) => {
     const rows = [
       ['Q', '专注模式（隐藏侧栏与文字，纯图浏览）'], ['F', '收藏当前打开或选中的图片'],
-      ['1 / 2 / 3 / 4 / 5', '设为：精选通过 / 淘汰 / 待审稿 / 待定 / 待精修'], ['0', '清除工作流状态'],
+      ['1 / 2 / 3', '设为：1 精选通过（定稿留用） / 2 淘汰（移入回收站） / 3 待精修（去细化）'], ['0', '清除工作流状态'],
       ['Ctrl + A', '进入批量并全选已加载（再按取消）'], ['Ctrl / Shift + 点击', '多选 / 连续范围选择（自动进入多选）'],
       ['右键图片', '打开操作菜单：收藏 / 状态 / 多选 / 移到回收站'],
       ['← / →', '灯箱中切换上一张 / 下一张'], ['+ / - / R', '灯箱中放大 / 缩小 / 适应窗口'],
@@ -388,7 +389,7 @@ function bindEvents() {
       }
       return;
     }
-    if (/^[0-5]$/.test(e.key) && state.mode !== 'recycle') {
+    if (/^[0-3]$/.test(e.key) && state.mode !== 'recycle') {
       if (e.key !== '0' || pathsOrLightboxHasTarget()) void applyStatusToTarget(Number(e.key));
     }
   });

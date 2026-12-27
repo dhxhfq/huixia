@@ -31,7 +31,7 @@ export function initBatchExtra(hooks) {
   });
 
   document.getElementById('batchStatusBtn')?.addEventListener('click', async () => {
-    const options = STATUS_META.map((s) => ({ value: s.id, label: s.label }));
+    const options = STATUS_META.map((s) => ({ value: s.id, label: s.id ? `${s.label}（${s.action}）` : s.label }));
     const vals = await showFormModal({
       title: `批量设置状态（已选 ${selectedPaths().length} 张）`,
       fields: [{ name: 'status', label: '工作流状态', type: 'select', value: 1, options }],

@@ -94,9 +94,9 @@ results.assetMeta = await evalJs(`(async () => {
   card.click();
   await new Promise(r => setTimeout(r, 800));
   const beforeStatus = document.querySelector('.asset-inspector select')?.value;
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: '4', bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }));
   await new Promise(r => setTimeout(r, 500));
-  const after4 = document.querySelector('.asset-inspector select')?.value;
+  const after3 = document.querySelector('.asset-inspector select')?.value;
   // 恢复原状态
   document.dispatchEvent(new KeyboardEvent('keydown', { key: String(beforeStatus ?? 0), bubbles: true }));
   await new Promise(r => setTimeout(r, 500));
@@ -116,8 +116,23 @@ results.assetMeta = await evalJs(`(async () => {
   const favMid = (await waitFav(favAfter)) ? favBtn.textContent : favBtn.textContent;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
   const favBack = (await waitFav(favBefore)) ? favBtn.textContent : favBtn.textContent;
-  document.getElementById('lightbox').click();
-  return { beforeStatus, after4, restored, favBefore, favMid, favBack, favRestored: favBack === favBefore, starBtns: document.querySelectorAll('.star-btn').length };
+  document.getElementById('backBtn').click();
+  return { beforeStatus, after3, restored, favBefore, favMid, favBack, favRestored: favBack === favBefore, starBtns: document.querySelectorAll('.star-btn').length };
+})()`);
+
+// 状态精简为 3 档：侧栏只列 3 个状态且各自带处理方式；单状态筛选时显示顶部处理提示条
+results.statusSimplify = await evalJs(`(async () => {
+  const items = [...document.querySelectorAll('.side-status-item')];
+  const labels = items.map((el) => el.querySelector('.side-status-main')?.textContent || '');
+  const actions = items.map((el) => el.querySelector('.side-status-action')?.textContent || '');
+  items[2]?.click();
+  await new Promise(r => setTimeout(r, 900));
+  const bar = document.getElementById('statusHintBar');
+  const hintShown = !!bar && !bar.hidden;
+  const hint = hintShown ? document.getElementById('statusHintText').textContent : '';
+  document.querySelector('#sideNav [data-view="album"]').click();
+  await new Promise(r => setTimeout(r, 800));
+  return { count: items.length, labels, actions, hintShown, hint, hiddenAfterBack: bar ? bar.hidden : null };
 })()`);
 
 // 专注模式 Q 开关、快捷键面板 ? 打开关闭、Esc 逐级返回
@@ -146,6 +161,9 @@ results.settings = await evalJs(`(async () => {
   return { open, dirRows };
 })()`);
 
+const ss = results.statusSimplify || {};
+const statusBad = ss.count !== 3 || !ss.hintShown || !ss.hint || ss.hiddenAfterBack !== true;
+if (statusBad) jsErrors.push('statusSimplify: ' + JSON.stringify(ss));
 console.log(JSON.stringify({ results, jsErrors }, null, 2));
 ws.close();
 process.exit(jsErrors.length ? 1 : 0);

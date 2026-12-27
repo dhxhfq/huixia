@@ -1,7 +1,7 @@
 import { getAssetDetail, modifyCollectionItems, batchUserTags, saveAssetMeta, getCollections } from './api.js';
 import { currentFile } from './state.js';
 import { h, clear } from './dom.js';
-import { elements, showToast, STATUS_META, statusLabel } from './view.js';
+import { elements, showToast, STATUS_META, statusHint, statusLabel } from './view.js';
 
 let currentPath = '';
 let hooks = { onMetaChanged: () => {} };
@@ -55,14 +55,19 @@ function renderInspectorBox(host, detail) {
   const statusSel = h('select', { style: 'padding:4px 8px;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--text);' },
     STATUS_META.map((s) => h('option', { value: s.id, text: s.label, selected: s.id === status })));
   statusSel.value = String(status);
+  const statusTip = h('span', { class: 'form-help', text: '快捷键 1–3 切换，0 清除' });
+  box.appendChild(h('div', { class: 'inspector-row' }, h('span', { class: 'inspector-label', text: '状态' }), statusSel, statusTip));
+  const statusHintLine = h('div', { class: 'form-help status-current-hint', style: 'margin:2px 0 4px;', text: status ? `处理方式：${statusHint(status)}` : '' });
+  box.appendChild(statusHintLine);
   statusSel.addEventListener('change', async () => {
+    const next = Number(statusSel.value);
+    statusHintLine.textContent = next ? `处理方式：${statusHint(next)}` : '';
     try {
-      await saveAssetMeta({ paths: [currentPath], status: Number(statusSel.value) });
-      showToast(`状态已设为「${statusLabel(statusSel.value)}」`);
+      await saveAssetMeta({ paths: [currentPath], status: next });
+      showToast(`状态已设为「${statusLabel(next)}」${next ? `（${STATUS_META[next]?.action || ''}）` : ''}`);
       hooks.onMetaChanged();
     } catch (e) { showToast('状态保存失败：' + e.message); }
   });
-  box.appendChild(h('div', { class: 'inspector-row' }, h('span', { class: 'inspector-label', text: '状态' }), statusSel, h('span', { class: 'form-help', text: '快捷键 1–5 切换，0 清除' })));
 
   // 备注
   const commentInput = h('textarea', { class: 'inspector-comment', rows: 2, placeholder: '给这张图写个人备注（可被关键词搜索到）…', value: detail.comment || '' });
