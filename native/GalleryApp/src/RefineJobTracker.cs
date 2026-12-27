@@ -4,8 +4,9 @@ namespace GalleryApp;
 
 /// <summary>
 /// 细化任务后台跟踪器：每 ~2.5 秒轮询 ComfyUI 的 /queue 与 /history/&lt;prompt_id&gt;，推进 refine_jobs 状态；
-/// 成功时回收输出图（优先认领已绑定输出目录中的文件 → 图库最近同名文件 → GET /view 下载到 &lt;数据目录&gt;\refined），
-/// 立即解析元数据入库并写入血缘 image_lineage。ComfyUI 离线时保持原状态不动。
+/// 成功时按「本地助手」原则回收输出图：图库目录（绑定目录含 ComfyUI 输出子目录、以及 refined）里能找到就直接认领
+/// （先按绑定目录相对路径认领，再按文件名匹配图库索引中的新文件，不含回收站）；找不到才 GET /view 下载到 &lt;数据目录&gt;\refined，
+/// 随后立即解析元数据入库并写入血缘 image_lineage。ComfyUI 离线时保持原状态不动。
 /// </summary>
 public sealed class RefineJobTracker : IDisposable
 {
@@ -224,13 +225,13 @@ public sealed class RefineJobTracker : IDisposable
                     if (!PathSafety.IsSameOrUnder(cand, dir)) continue;
                     if (File.Exists(cand)) { local = cand; how = "claimed"; break; }
                 }
-                // 2) 再在图库中按文件名 + 创建时间匹配
+                // 2) 图库目录里按文件名找：只认绑定目录（含任意子目录）与 refined 中已入库的新文件，不认回收站与其它位置
                 if (local == null)
                 {
                     try
                     {
                         string? found = _db.FindRecentImageByName(fn, minTicks);
-                        if (!string.IsNullOrEmpty(found) && File.Exists(found) && PathSafety.IsAllowedImageFile(_db, found))
+                        if (!string.IsNullOrEmpty(found) && File.Exists(found) && PathSafety.IsInGalleryRoots(_db, found))
                         {
                             local = found;
                             how = "matched";

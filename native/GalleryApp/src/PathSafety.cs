@@ -68,6 +68,14 @@ public static class PathSafety
         return roots;
     }
 
+    /// <summary>是否位于图库目录（用户绑定目录或系统托管的细化结果目录；不含回收站）。</summary>
+    public static bool IsInGalleryRoots(GalleryDb db, string path)
+    {
+        string full = Normalize(path);
+        if (full.Length == 0) return false;
+        return IsInBoundDir(db, full) || IsInRefined(full);
+    }
+
     /// <summary>可读取/操作的图片路径：已绑定扫描目录、回收站或系统托管的细化结果目录内。</summary>
     public static bool IsAllowedImageFile(GalleryDb db, string path)
     {

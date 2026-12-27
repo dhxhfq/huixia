@@ -49,7 +49,7 @@ GalleryDb (SQLite / WAL) ── SyncService（扫描与回填） ── Thumbnai
 | `ComfyClient.cs` / `ComfyGraphBuilder.cs` / `ComfyPreflight.cs` | 查询 ComfyUI `/object_info`（30 秒缓存、禁用系统代理）、基于源图真实工作流改参数、在线核对节点/模型/LoRA/采样器/数值范围 |
 | `RefineGraphBuilder.cs` | 细化模板构图：`img2img`（Checkpoint → LoRA 链 → CLIP → LoadImage → VAEEncode → KSampler → VAEDecode → SaveImage）与 `upscale`（LoadImage → UpscaleModelLoader → ImageUpscaleWithModel → ImageScale → SaveImage）；参数校验、目标尺寸计算（8 像素对齐、长边上限、4096×4096 上限）、源图默认值提取（prompt 优先，回退 exif） |
 | `RefineService.cs` | 细化能力探测（options：节点/模型/LoRA/采样器枚举 + 默认值 + 不可用原因）、上传源图（`huixia_<sha256前16位>.png`，内容哈希去重）、构图 + 预检（远程地址在确认前不上传，`ComfyPreflight` 支持 `deferredUploads` 豁免） |
-| `RefineJobTracker.cs` | 细化任务后台跟踪（单飞循环 2.5 秒）：`/queue` 判定 queued/running，`/history` 判定 success/failed/cancelled；结果回收三选一（已绑定目录本地输出认领 → 近年入库同名匹配 → `/view` 下载写入 `refined\<日期>\` 并入库）；写入血缘；连续 3 次查不到标记 interrupted；离线保持原状态 |
+| `RefineJobTracker.cs` | 细化任务后台跟踪（单飞循环 2.5 秒）：`/queue` 判定 queued/running，`/history` 判定 success/failed/cancelled；结果回收坚持「本地助手」原则：图库目录（绑定目录含输出子目录、以及 `refined`）里能找到就直接认领（先按绑定目录相对路径认领，再按文件名匹配图库索引中的新文件，不认回收站），找不到才 `/view` 下载写入 `refined\<日期>\` 并入库；写入血缘；连续 3 次查不到标记 interrupted；离线保持原状态 |
 | `GalleryDb.Refine.cs` | `refine_jobs`、`image_lineage` 的读写与按子/父/文件名查询 |
 | `LocalServer.cs` | 路由表、请求来源与媒体类型校验、安全响应头、静态内嵌资源服务 |
 | `*Endpoints.cs` | 各业务 HTTP 路由；统一 JSON 响应与错误码约定 |
@@ -120,7 +120,7 @@ GalleryDb (SQLite / WAL) ── SyncService（扫描与回填） ── Thumbnai
                                               │
                         RefineJobTracker（2.5s）：/queue → queued/running；/history → success/failed/cancelled
                                               │ success
-                        outputs[].images → 认领绑定目录本地文件 / 近似同名匹配 / /view 下载到 <数据目录>\refined\<日期>\ 并入库
+                        outputs[].images → 本地助手原则：图库目录里能找到就直接认领（绑定目录相对路径 / 按文件名匹配绑定目录+refined 内的新文件）；找不到才 /view 下载到 <数据目录>\refined\<日期>\ 并入库
                                               └─ LinkLineage(child, parent, job, mode, params)
 ```
 
