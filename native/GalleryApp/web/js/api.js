@@ -164,3 +164,13 @@ export const saveComfySettings = async (origin) => (await request('/api/comfy/se
 export const prepareComfy = async (body) => (await request('/api/comfy/prepare', { method: 'POST', body })).json();
 export const submitComfyQueue = async (body) => (await request('/api/comfy/queue', { method: 'POST', body })).json();
 export const getComfyJobs = async () => (await request('/api/comfy/jobs')).json();
+
+// ---- ComfyUI 细化闭环（img2img / 放大） ----
+export const getRefineOptions = async (path) => (await request('/api/refine/options', { params: { path } })).json();
+export const prepareRefine = async (body) => (await request('/api/refine/prepare', { method: 'POST', body })).json();
+export const queueRefine = async (body) => (await request('/api/refine/queue', { method: 'POST', body })).json();
+export const getRefineJobs = async (limit = 30) => (await request('/api/refine/jobs', { params: { limit } })).json();
+export const cancelRefineJob = async (id) => (await request('/api/refine/jobs/cancel', { method: 'POST', body: { id } })).json();
+export const retryRefineJob = async (id) => (await request('/api/refine/jobs/retry', { method: 'POST', body: { id } })).json();
+export const ackRefineJobs = async (ids) => (await request('/api/refine/jobs/ack', { method: 'POST', body: { ids } })).json();
+export const getRefineLineage = async (path) => (await request('/api/refine/lineage', { params: { path } })).json();

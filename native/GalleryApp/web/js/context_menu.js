@@ -1,5 +1,5 @@
 import { batchFavorites, openImageFolder, saveAssetMeta } from './api.js';
-import { state } from './state.js';
+import { state, uiHooks } from './state.js';
 import { STATUS_META, elements, setBatchSelection, showToast, statusLabel, updateSelection } from './view.js';
 import { batchMoveToRecycle, batchPurge, batchRestore, enterBatchModePreserve, exitBatchMode } from './batch.js';
 import { h } from './dom.js';
@@ -108,6 +108,7 @@ function buildItems(file, index, targets) {
     if (!multi) {
       items.push({ label: '打开', action: () => hooks.openImage(index) });
       items.push({ label: '打开所在文件夹', action: () => openFolder(file) });
+      items.push({ label: 'ComfyUI 细化…', action: () => { if (uiHooks.openRefineDialog) uiHooks.openRefineDialog({ path: file.fullpath }); } });
       items.push({ separator: true });
     }
     const allFavorite = targets.every((item) => item.favorite);

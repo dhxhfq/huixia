@@ -10,7 +10,11 @@ let hOut = { switchView: () => {}, loadImages: () => {} };
 export function initSidebar(hooks) {
   hOut = { ...hOut, ...hooks };
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
-    btn.addEventListener('click', () => hOut.switchView(btn.dataset.view));
+    if (!btn.dataset.view && !btn.dataset.action) continue;
+    btn.addEventListener('click', () => {
+      if (btn.dataset.action === 'refine') { if (hOut.openRefineTasks) hOut.openRefineTasks(); return; }
+      if (btn.dataset.view) hOut.switchView(btn.dataset.view);
+    });
   }
   document.getElementById('clearFolderBtn')?.addEventListener('click', () => {
     state.folder = '';
@@ -25,6 +29,7 @@ export function initSidebar(hooks) {
 export function highlightSideNav() {
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
     const v = btn.dataset.view;
+    if (!v) continue; // 非视图入口（如「细化任务」动作按钮）不参与高亮
     const active = v === state.view || (v === 'status' && state.statuses?.length > 0 && state.view === 'album');
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));

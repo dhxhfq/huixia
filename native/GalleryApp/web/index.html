@@ -24,6 +24,7 @@
           <button class="nav-item" data-view="status" aria-pressed="false"><span>状态筛选</span><span class="nav-badge">1–5</span></button>
           <button class="nav-item" data-view="loras" aria-pressed="false"><span>LoRA 库</span></button>
           <button class="nav-item" data-view="recipes" aria-pressed="false"><span>配方与提示词</span></button>
+          <button class="nav-item" data-action="refine" aria-pressed="false" title="查看 ComfyUI 细化（重绘/放大）任务"><span>细化任务</span><span class="nav-badge" id="refineBadge" hidden>0</span></button>
           <button class="nav-item" data-view="analytics" aria-pressed="false"><span>使用统计</span></button>
           <button class="nav-item" data-view="recycle" aria-pressed="false"><span>回收站</span><span class="nav-badge" id="recycleCount">0</span></button>
         </nav>
@@ -215,6 +216,7 @@
         <h2 id="lbTitle">—</h2>
         <div class="detail-path" id="lbPath">—</div>
         <div id="assetInspectorHost"></div>
+        <div id="lbLineage" class="lb-lineage" hidden></div>
         <details open><summary>正向提示词</summary><div class="detail-body" id="lbPos">正在加载…</div></details>
         <details><summary>负向提示词</summary><div class="detail-body" id="lbNeg">—</div></details>
         <details><summary>生成参数</summary><div class="detail-body" id="lbParams">—</div></details>
@@ -234,6 +236,7 @@
           <button class="button" id="compareCurrentBtn">对比此图</button>
         </div>
         <div class="detail-actions" id="albumActions">
+          <button class="button" id="refineBtn" title="用 ComfyUI 对当前图片做轻量重绘或模型放大，结果自动回流图库">细化 / 放大</button>
           <button class="button" id="saveRecipeBtn">存为配方</button>
           <button class="button button-primary" id="remixBtn">复刻/变体出图</button>
           <button class="button" id="favImageBtn" aria-pressed="false">♥ 收藏</button>

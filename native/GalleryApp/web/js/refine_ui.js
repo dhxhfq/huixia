@@ -1,0 +1,591 @@
+import {
+  API_BASE, ackRefineJobs, cancelRefineJob, getRefineJobs, getRefineLineage, getRefineOptions,
+  prepareRefine, queueRefine, retryRefineJob,
+} from './api.js';
+import { h, clear } from './dom.js';
+import { askConfirm, elements, showToast } from './view.js';
+import { openCustomModal } from './modal.js';
+import { state, uiHooks } from './state.js';
+
+const STATUS_LABELS = { queued: '排队中', running: '运行中', success: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' };
+const ACTIVE = new Set(['queued', 'running']);
+const TERMINAL = new Set(['success', 'failed', 'cancelled', 'interrupted']);
+const MODE_LABELS = { img2img: '轻量重绘', upscale: '模型放大' };
+
+let hooks = { switchView: null, loadImages: null, openImage: null };
+let pollBusy = false;
+let lineageToken = 0;
+let refineToastEl = null;
+
+export function initRefineModule(nextHooks) {
+  hooks = { ...hooks, ...nextHooks };
+  uiHooks.openRefineDialog = (payload) => void openRefineDialog(payload || {});
+  uiHooks.openRefineTasks = () => openRefineTasksDialog();
+  elements.refineBtn?.addEventListener('click', () => {
+    const f = state.files[state.activeIndex];
+    if (!f) { showToast('请先打开一张图片'); return; }
+    if (state.mode === 'recycle') { showToast('回收站内的图片不支持细化，请先恢复后再操作'); return; }
+    void openRefineDialog({ path: f.fullpath });
+  });
+  setInterval(() => { if (!document.visibilityState || document.visibilityState === 'visible') void pollJobs(); }, 3000);
+  setTimeout(() => void pollJobs(), 800);
+}
+
+function errText(e) {
+  const msg = String(e?.message || e || '未知错误');
+  try {
+    const obj = JSON.parse(msg);
+    if (obj && typeof obj === 'object') {
+      let t = obj.error || msg;
+      if (Array.isArray(obj.issues) && obj.issues.length) t += '：' + obj.issues.join('；');
+      return t;
+    }
+  } catch { /* 非 JSON 错误文本 */ }
+  return msg;
+}
+
+function formatTime(ms) {
+  if (!ms) return '';
+  const d = new Date(Number(ms));
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function toInt(v, def) { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : def; }
+function toFloat(v, def) { const n = Number(v); return Number.isFinite(n) ? n : def; }
+function closeShortcutsModal() { const m = document.getElementById('shortcutsModal'); if (m) m.hidden = true; }
+
+// ---------------------------------------------------------------------------
+// 全局轮询：侧栏「细化任务」角标 + 完成通知
+// ---------------------------------------------------------------------------
+function updateBadge(data) {
+  const badge = elements.refineBadge;
+  if (!badge) return;
+  const active = Number(data?.active_count || 0);
+  const un = Number(data?.unnotified_count || 0);
+  badge.hidden = active <= 0;
+  badge.textContent = String(active);
+  badge.title = active > 0 ? `${active} 个细化任务进行中` : '';
+  void un;
+}
+
+async function pollJobs() {
+  if (pollBusy) return;
+  pollBusy = true;
+  try {
+    const data = await getRefineJobs(30);
+    const unnotified = (data.jobs || []).filter((j) => !j.notified && TERMINAL.has(j.status));
+    if (unnotified.length) {
+      notifyJobDone(unnotified[0]);
+      try { await ackRefineJobs(unnotified.map((j) => j.id)); } catch { /* 下次轮询重试 */ }
+      data.unnotified_count = 0;
+    }
+    updateBadge(data);
+  } catch { /* 静默重试 */ } finally { pollBusy = false; }
+}
+
+function notifyJobDone(job) {
+  const ok = job.status === 'success';
+  const label = STATUS_LABELS[job.status] || job.status;
+  const text = ok
+    ? `细化任务 #${job.id} 已完成：${job.source_name}（${job.mode_label || MODE_LABELS[job.mode] || job.mode}）`
+    : `细化任务 #${job.id} ${label}：${job.source_name}${job.error ? ' — ' + job.error : ''}`;
+  if (refineToastEl) refineToastEl.remove();
+  const el = h('div', { class: 'refine-toast', role: 'status' }, h('span', { style: 'flex:1;', text }));
+  const out = (job.outputs || []).find((o) => o.exists && o.local_path);
+  if (ok && out) {
+    el.appendChild(h('button', {
+      class: 'button button-primary', style: 'font-size:12px;padding:3px 10px;white-space:nowrap;', text: '查看结果',
+      on: { click: () => { el.remove(); refineToastEl = null; void locateResult(job); } },
+    }));
+  }
+  el.appendChild(h('button', {
+    class: 'button', style: 'font-size:12px;padding:3px 10px;white-space:nowrap;', text: '任务列表',
+    on: { click: () => { el.remove(); refineToastEl = null; openRefineTasksDialog(); } },
+  }));
+  document.body.appendChild(el);
+  refineToastEl = el;
+  setTimeout(() => { if (refineToastEl === el) { el.remove(); refineToastEl = null; } }, 9000);
+}
+
+// ---------------------------------------------------------------------------
+// 定位图片（结果 / 原图 / 血缘跳转）
+// ---------------------------------------------------------------------------
+async function openByPath(path) {
+  if (!path) return;
+  const lower = String(path).toLowerCase();
+  let idx = state.files.findIndex((f) => f.fullpath && f.fullpath.toLowerCase() === lower);
+  if (idx >= 0 && hooks.openImage) { void hooks.openImage(idx); return; }
+  if (hooks.switchView) {
+    hooks.switchView('album');
+    if (hooks.loadImages) { try { await hooks.loadImages(); } catch { /* 忽略 */ } }
+    idx = state.files.findIndex((f) => f.fullpath && f.fullpath.toLowerCase() === lower);
+    if (idx >= 0 && hooks.openImage) { void hooks.openImage(idx); return; }
+  }
+  showToast('未在当前图库列表中找到该图片（可能已被移除或不在当前筛选范围）：' + String(path).split(/[\\/]/).pop());
+}
+
+async function locateResult(job) {
+  const out = (job.outputs || []).find((o) => o.exists && o.local_path);
+  if (!out) { showToast(job.error || '任务没有可查看的结果图'); return; }
+  await openByPath(out.local_path);
+}
+
+// ---------------------------------------------------------------------------
+// 任务中心弹窗
+// ---------------------------------------------------------------------------
+function openRefineTasksDialog() {
+  openCustomModal('细化任务', (box) => {
+    const head = h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;' },
+      h('span', { class: 'modal-note', style: 'margin:0;flex:1;', text: '任务由绘匣后台跟踪（约 2.5 秒刷新）：结果图会自动回流图库并记录血缘，可直接查看或与原图对比。' }),
+      h('button', { class: 'button', text: '刷新', on: { click: () => void refresh() } }));
+    const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
+    box.appendChild(head);
+    box.appendChild(listBox);
+
+    let timer = null;
+    let busy = false;
+    async function refresh() {
+      if (!listBox.isConnected) { if (timer) clearInterval(timer); timer = null; return; }
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await getRefineJobs(30);
+        updateBadge(data);
+        renderJobs(listBox, data.jobs || [], () => void refresh());
+      } catch (e) {
+        if (!listBox.childElementCount) {
+          clear(listBox);
+          listBox.appendChild(h('div', { class: 'module-card-meta', text: '读取任务失败：' + errText(e) }));
+        }
+      } finally { busy = false; }
+    }
+    timer = setInterval(() => void refresh(), 2500);
+    void refresh();
+  }, '关闭', true);
+}
+
+function renderJobs(box, jobs, onChanged) {
+  clear(box);
+  if (!jobs.length) {
+    box.appendChild(h('div', { class: 'module-card-meta', text: '还没有细化任务。在灯箱打开一张图片，点「细化 / 放大」即可发起。' }));
+    return;
+  }
+  for (const job of jobs) box.appendChild(buildJobCard(job, onChanged));
+}
+
+function buildJobCard(job, onChanged) {
+  const card = h('div', { class: 'refine-job', dataset: { jobId: String(job.id) } });
+  const statusCls = job.status === 'success' ? 'ok' : (ACTIVE.has(job.status) ? '' : 'warn');
+  card.appendChild(h('div', { class: 'refine-job-head' },
+    h('strong', { text: `#${job.id}` }),
+    h('span', { class: `badge ${statusCls}`, text: STATUS_LABELS[job.status] || job.status }),
+    h('span', { text: job.mode_label || MODE_LABELS[job.mode] || job.mode }),
+    h('span', { style: 'color:var(--muted);font-size:12px;', text: formatTime(job.created_at) })));
+  card.appendChild(h('div', { style: 'margin-top:3px;', text: `源图：${job.source_name}` }));
+  if (job.params_summary) card.appendChild(h('div', { style: 'color:var(--muted);font-size:12px;margin-top:2px;', text: job.params_summary }));
+  if (job.error) card.appendChild(h('div', { class: 'refine-job-error', text: job.error }));
+
+  const outputs = (job.outputs || []).filter((o) => o.exists && o.local_path);
+  if (outputs.length) {
+    const outBox = h('div', { class: 'refine-job-outputs' });
+    for (const o of outputs) {
+      outBox.appendChild(h('img', {
+        src: `${API_BASE}/image-thumbnail?path=${encodeURIComponent(o.local_path)}&size=200x200&t=${job.updated_at || ''}`,
+        alt: o.name, loading: 'lazy', title: `${o.name}（${o.source === 'downloaded' ? '已下载到细化结果目录' : '已认领本地输出文件'}）`,
+        style: 'cursor:pointer;',
+        on: { click: () => { closeShortcutsModal(); void openByPath(o.local_path); } },
+      }));
+    }
+    card.appendChild(outBox);
+  }
+
+  const actions = h('div', { class: 'refine-job-actions' });
+  if (ACTIVE.has(job.status)) {
+    actions.appendChild(h('button', {
+      class: 'button', text: '取消任务',
+      on: {
+        click: async () => {
+          try { await cancelRefineJob(job.id); showToast(`任务 #${job.id} 已取消`); }
+          catch (e) { showToast('取消失败：' + errText(e)); }
+          onChanged();
+          void pollJobs();
+        },
+      },
+    }));
+  }
+  if (TERMINAL.has(job.status)) {
+    actions.appendChild(h('button', {
+      class: 'button', text: '按原参数重试',
+      on: {
+        click: async () => {
+          try {
+            const res = await retryRefineJob(job.id);
+            showToast(`已重新提交为任务 #${res.job_id}（排队中）`);
+          } catch (e) { showToast('重试失败：' + errText(e)); }
+          onChanged();
+          void pollJobs();
+        },
+      },
+    }));
+  }
+  if (job.status === 'success' && outputs.length) {
+    actions.appendChild(h('button', {
+      class: 'button button-primary', text: '查看结果',
+      on: { click: () => { closeShortcutsModal(); void locateResult(job); } },
+    }));
+    if (job.source_exists && uiHooks.openCompare) {
+      actions.appendChild(h('button', {
+        class: 'button', text: '与原图对比',
+        on: {
+          click: () => {
+            closeShortcutsModal();
+            uiHooks.openCompare([{ fullpath: job.source_path, name: job.source_name }, { fullpath: outputs[0].local_path, name: outputs[0].name }]);
+          },
+        },
+      }));
+    }
+  }
+  if (actions.childElementCount) card.appendChild(actions);
+  return card;
+}
+
+// ---------------------------------------------------------------------------
+// 细化参数弹窗（发起任务）
+// ---------------------------------------------------------------------------
+async function openRefineDialog(payload) {
+  const path = payload?.path || '';
+  if (!path) { showToast('未指定源图'); return; }
+  const fileName = String(path).split(/[\\/]/).pop();
+  let opts = null;
+  let loadError = '';
+  try { opts = await getRefineOptions(path); } catch (e) { loadError = errText(e); }
+  openCustomModal(`ComfyUI 细化 — ${fileName}`, (box) => {
+    if (!opts) {
+      box.appendChild(h('p', { class: 'modal-note', text: '无法读取细化选项：' + (loadError || '未知错误') }));
+      return;
+    }
+    buildRefineDialog(box, opts, path);
+  }, '关闭', true);
+}
+
+function computeTarget(w, h, scale, maxSide) {
+  if (!w || !h) return { w: 0, h: 0 };
+  let f = Math.min(4, Math.max(1, scale));
+  const cap = Math.min(4096, Math.max(16, Math.trunc(maxSide)));
+  const maxAfter = Math.max(w, h) * f;
+  if (maxAfter > cap) f = cap / Math.max(w, h);
+  const r8 = (v) => Math.max(16, Math.round(v / 8) * 8);
+  return { w: r8(w * f), h: r8(h * f) };
+}
+
+function buildRefineDialog(box, opts, path) {
+  const m2i = opts.modes.img2img;
+  const ups = opts.modes.upscale;
+  let mode = m2i.available ? 'img2img' : (ups.available ? 'upscale' : 'img2img');
+  let prepared = null;
+  let prepareSeq = 0;
+  let preparing = false;
+
+  // 顶部状态
+  box.appendChild(h('div', { class: 'modal-note', style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' },
+    h('span', { class: `badge ${opts.comfy.online ? 'ok' : 'warn'}`, text: opts.comfy.online ? `ComfyUI 已连接 v${opts.comfy.version || '?'}` : 'ComfyUI 未连接' }),
+    h('span', { text: `${opts.comfy.origin}${opts.comfy.remote ? '（非本机地址）' : '（本机）'}` }),
+    h('span', { text: `源图 ${opts.width}×${opts.height} · ${(Number(opts.size || 0) / 1024).toFixed(0)} KB · ${opts.name}` })));
+  for (const w of (opts.warnings || [])) {
+    box.appendChild(h('div', { class: 'modal-note', style: 'background:#fff4d6;color:#8a5a00;margin:4px 0;', text: '⚠ ' + w }));
+  }
+
+  // 模式切换
+  const tabBar = h('div', { style: 'display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;' });
+  function renderTabs() {
+    const mk = (key, label, info) => h('button', {
+      type: 'button',
+      class: `button${mode === key ? ' button-primary' : ''}`,
+      disabled: !info.available,
+      title: info.available ? '' : info.reason,
+      text: info.available ? label : `${label}（不可用：${info.reason}）`,
+      on: { click: () => { if (mode === key) return; mode = key; prepared = null; renderTabs(); renderPanel(); renderPreview(); } },
+    });
+    tabBar.replaceChildren(mk('img2img', '轻量重绘（img2img）', m2i), mk('upscale', '模型放大（upscale）', ups));
+  }
+  box.appendChild(tabBar);
+
+  const panelHost = h('div');
+  box.appendChild(panelHost);
+
+  // 预览 / 操作区
+  const previewHost = h('div', { style: 'margin-top:8px;' });
+  const preflightBtn = h('button', { class: 'button', text: '预检并预览', on: { click: () => void runPrepare() } });
+  const submitBtn = h('button', { class: 'button button-primary', text: '提交细化任务', disabled: true, on: { click: () => void runSubmit() } });
+  box.appendChild(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 2px;' }, preflightBtn, submitBtn));
+  box.appendChild(previewHost);
+
+  let getParams = () => ({ mode });
+
+  function makeSelect(options, value, placeholder) {
+    const sel = h('select', { class: 'comfy-input' });
+    if (placeholder !== undefined) sel.appendChild(h('option', { value: '', text: placeholder }));
+    for (const o of (options || [])) sel.appendChild(h('option', { value: o, text: o }));
+    sel.value = value ?? '';
+    if (value && sel.value !== value) {
+      sel.appendChild(h('option', { value, text: value + '（不在当前列表）' }));
+      sel.value = value;
+    }
+    return sel;
+  }
+
+  function field(label, input, extra) {
+    return h('div', { class: 'form-field', style: 'margin:0;' }, h('span', { class: 'form-label', text: label }), input, extra || null);
+  }
+
+  function renderPanel() {
+    clear(panelHost);
+    prepared = null;
+    if (mode === 'img2img') renderImg2Img(); else renderUpscale();
+  }
+
+  function renderImg2Img() {
+    const d = m2i.defaults || {};
+    const ckpt = makeSelect(m2i.checkpoints, d.checkpoint || '', '请选择主模型…');
+    const pos = h('textarea', { class: 'comfy-input refine-textarea', rows: 4, value: d.positive || '', placeholder: '正向提示词（已从源图元数据带入，可修改）' });
+    const neg = h('textarea', { class: 'comfy-input refine-textarea', rows: 2, value: d.negative || '', placeholder: '负向提示词' });
+    const steps = h('input', { class: 'comfy-input', type: 'number', min: 1, max: 150, step: 1, value: String(d.steps ?? 20) });
+    const cfg = h('input', { class: 'comfy-input', type: 'number', min: 0, max: 30, step: 0.5, value: String(d.cfg ?? 7) });
+    const denoise = h('input', { class: 'comfy-input', type: 'number', min: 0.05, max: 1, step: 0.05, value: String(d.denoise ?? 0.35) });
+    const sampler = makeSelect(m2i.samplers, d.sampler_name || '', undefined);
+    const scheduler = makeSelect(m2i.schedulers, d.scheduler || '', undefined);
+    const seed = h('input', { class: 'comfy-input', type: 'number', min: 0, step: 1, value: String(d.seed ?? 0) });
+    const randomSeed = h('input', { type: 'checkbox', checked: d.random_seed !== false });
+    const syncSeed = () => { seed.disabled = randomSeed.checked; };
+    randomSeed.addEventListener('change', syncSeed);
+    syncSeed();
+    const useLoras = h('input', { type: 'checkbox', checked: Boolean(d.use_loras) });
+
+    const loraRows = [];
+    const loraBox = h('div');
+    for (const l of (d.loras || [])) {
+      const available = Boolean(l.available);
+      const cb = h('input', { type: 'checkbox', checked: Boolean(available && d.use_loras), disabled: !available });
+      const w = h('input', { class: 'comfy-input', type: 'number', step: '0.05', min: '-2', max: '2', value: String(l.weight ?? 1), disabled: !available, style: 'width:76px;' });
+      loraRows.push({ name: l.name, cb, w, available });
+      loraBox.appendChild(h('div', { class: 'refine-lora-row' },
+        cb, h('span', { style: 'flex:1;word-break:break-all;', text: l.name + (available ? '' : '（当前 ComfyUI 无此 LoRA，已停用）') }), w));
+    }
+    const syncLoras = () => {
+      for (const r of loraRows) {
+        if (!r.available) continue;
+        r.cb.disabled = !useLoras.checked;
+        r.w.disabled = !useLoras.checked || !r.cb.checked;
+      }
+    };
+    useLoras.addEventListener('change', syncLoras);
+    for (const r of loraRows) r.cb.addEventListener('change', syncLoras);
+    syncLoras();
+
+    panelHost.appendChild(h('div', { class: 'form-field', style: 'margin-bottom:8px;' }, h('span', { class: 'form-label', text: '主模型 checkpoint' }), ckpt));
+    if ((m2i.warnings || []).length) {
+      for (const w of m2i.warnings) panelHost.appendChild(h('div', { class: 'refine-target-note', style: 'color:#8a5a00;', text: '⚠ ' + w }));
+    }
+    panelHost.appendChild(h('div', { class: 'form-field' }, h('span', { class: 'form-label', text: '正向提示词' }), pos));
+    panelHost.appendChild(h('div', { class: 'form-field' }, h('span', { class: 'form-label', text: '负向提示词' }), neg));
+    panelHost.appendChild(h('div', { class: 'comfy-form-grid' },
+      field('重绘幅度 denoise（0.05–1）', denoise),
+      field('采样步数 steps', steps),
+      field('CFG', cfg),
+      field('采样器 sampler', sampler),
+      field('调度器 scheduler', scheduler),
+      field('种子 seed', seed, h('label', { style: 'font-size:12px;display:flex;flex-direction:row;align-items:center;gap:5px;margin-top:4px;white-space:nowrap;cursor:pointer;' }, randomSeed, '每次随机种子'))));
+    if (loraRows.length) {
+      panelHost.appendChild(h('div', { style: 'margin:6px 0;' },
+        h('label', { class: 'refine-lora-toggle' }, useLoras, '沿用源图 LoRA 组合（可调整权重 / 取消勾选）'),
+        loraBox));
+    }
+
+    getParams = () => ({
+      mode: 'img2img', checkpoint: ckpt.value, positive: pos.value, negative: neg.value,
+      steps: toInt(steps.value, 20), cfg: toFloat(cfg.value, 7),
+      denoise: Math.round(toFloat(denoise.value, 0.35) * 100) / 100,
+      sampler_name: sampler.value, scheduler: scheduler.value,
+      seed: toInt(seed.value, 0), random_seed: randomSeed.checked,
+      use_loras: useLoras.checked,
+      loras: useLoras.checked ? loraRows.filter((r) => r.available && r.cb.checked).map((r) => ({ name: r.name, weight: toFloat(r.w.value, 1) })) : [],
+    });
+  }
+
+  function renderUpscale() {
+    const d = ups.defaults || {};
+    const model = makeSelect(ups.models, d.upscale_model || '', (ups.models || []).length ? undefined : '（无可用放大模型）');
+    const scale = h('input', { class: 'comfy-input', type: 'number', min: 1, max: 4, step: 0.5, value: String(d.scale ?? 2) });
+    const maxSide = h('input', { class: 'comfy-input', type: 'number', min: 256, max: 4096, step: 64, value: String(d.max_side ?? 1536) });
+    const method = makeSelect(ups.methods, d.upscale_method || '', undefined);
+    const targetNote = h('div', { class: 'refine-target-note' });
+    const updateTarget = () => {
+      const t = computeTarget(opts.width, opts.height, toFloat(scale.value, 2), toInt(maxSide.value, 1536));
+      targetNote.textContent = `目标尺寸：${opts.width}×${opts.height} → ${t.w}×${t.h}`
+        + (t.w === opts.width && t.h === opts.height ? '（与源图相同：受长边上限限制不会实际放大，可提高上限或倍数）' : '');
+    };
+    scale.addEventListener('input', updateTarget);
+    maxSide.addEventListener('input', updateTarget);
+    updateTarget();
+
+    panelHost.appendChild(h('div', { class: 'form-field', style: 'margin-bottom:8px;' }, h('span', { class: 'form-label', text: '放大模型 UpscaleModelLoader' }), model));
+    panelHost.appendChild(h('div', { class: 'comfy-form-grid' },
+      field('放大倍数 scale（1–4）', scale),
+      field('输出长边上限 max_side（256–4096）', maxSide),
+      field('缩放方式 upscale_method', method)));
+    panelHost.appendChild(targetNote);
+
+    getParams = () => ({
+      mode: 'upscale', upscale_model: model.value,
+      scale: toFloat(scale.value, 2), max_side: toInt(maxSide.value, 1536), upscale_method: method.value,
+    });
+  }
+
+  function renderPreview() {
+    clear(previewHost);
+    submitBtn.disabled = true;
+    if (!prepared) return;
+    const pf = prepared.preflight || {};
+    previewHost.appendChild(h('div', { class: 'modal-note', style: 'margin:6px 0;' },
+      h('span', { class: `badge ${pf.ok ? 'ok' : 'warn'}`, text: pf.ok ? '预检通过' : '预检未通过（已禁止提交）' }),
+      h('span', { style: 'margin-left:8px;', text: `${prepared.mode_label} · 目标 ${prepared.target_width}×${prepared.target_height} · ${prepared.params_summary}` })));
+    if ((pf.issues || []).length) {
+      previewHost.appendChild(h('div', { class: 'refine-job-error' }, '阻断问题：',
+        h('ul', { class: 'refine-issues' }, (pf.issues || []).map((s) => h('li', { text: s })))));
+    }
+    for (const w of (pf.warnings || [])) {
+      previewHost.appendChild(h('div', { class: 'refine-target-note', style: 'color:#8a5a00;', text: '⚠ ' + w }));
+    }
+    previewHost.appendChild(h('div', { class: 'refine-target-note', text: `已检查节点（${(pf.checked_nodes || []).length}）：${(pf.checked_nodes || []).join('、') || '—'}` }));
+    submitBtn.disabled = !pf.ok;
+  }
+
+  async function runPrepare() {
+    if (preparing) return;
+    preparing = true;
+    prepared = null;
+    renderPreview();
+    const seq = ++prepareSeq;
+    preflightBtn.disabled = true;
+    preflightBtn.textContent = '正在预检…';
+    try {
+      const res = await prepareRefine({ path, mode, params: getParams() });
+      if (seq !== prepareSeq) return;
+      prepared = res;
+      renderPreview();
+    } catch (e) {
+      if (seq !== prepareSeq) return;
+      prepared = null;
+      renderPreview();
+      previewHost.appendChild(h('div', { class: 'refine-job-error', text: '准备失败：' + errText(e) }));
+    } finally {
+      preflightBtn.disabled = false;
+      preflightBtn.textContent = '预检并预览';
+      if (seq === prepareSeq) preparing = false;
+    }
+  }
+
+  async function runSubmit() {
+    if (!prepared || !prepared.preflight?.ok) return;
+    const remoteLine = prepared.remote
+      ? `\n\n⚠ 注意：当前 ComfyUI 地址（${prepared.origin}）不是本机，提交时会把源图「${opts.name}」上传到该地址。`
+      : '';
+    const ok = await askConfirm(
+      `即将向 ComfyUI 提交 1 个细化任务。\n\n源图：${opts.name}\n模式：${prepared.mode_label}\n参数：${prepared.params_summary}\n目标尺寸：${prepared.target_width}×${prepared.target_height}${remoteLine}\n\n是否确认提交？`,
+      prepared.remote ? '确认上传源图并提交' : '确认提交细化任务', '确认提交');
+    if (!ok) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = '正在提交…';
+    try {
+      const res = await queueRefine({ path, mode, params: getParams() });
+      showToast(`已提交细化任务 #${res.job_id}（排队中）`);
+      closeShortcutsModal();
+      void pollJobs();
+    } catch (e) {
+      clear(previewHost);
+      previewHost.appendChild(h('div', { class: 'refine-job-error', text: '提交被拒绝或失败：' + errText(e) }));
+    } finally {
+      submitBtn.textContent = '提交细化任务';
+      submitBtn.disabled = !(prepared && prepared.preflight?.ok);
+    }
+  }
+
+  // 参数被修改后，旧的预检结果即失效，需要重新预检
+  const invalidate = () => { if (prepared) { prepared = null; renderPreview(); } };
+  panelHost.addEventListener('input', invalidate);
+  panelHost.addEventListener('change', invalidate);
+
+  renderTabs();
+  renderPanel();
+  renderPreview();
+}
+
+// ---------------------------------------------------------------------------
+// 灯箱血缘区：细化自 / 细化结果 / 迭代链
+// ---------------------------------------------------------------------------
+export async function refreshLightboxLineage(path) {
+  const host = elements.lbLineage;
+  if (!host) return;
+  const myToken = ++lineageToken;
+  host.hidden = true;
+  clear(host);
+  if (!path) return;
+  let data = null;
+  try { data = await getRefineLineage(path); } catch { return; }
+  if (myToken !== lineageToken) return;
+
+  const children = data.children || [];
+  if (!data.parent && !children.length) return;
+
+  const itemNode = (entry) => {
+    if (!entry.exists) {
+      return h('span', { style: 'opacity:.65;', text: `${entry.name}（文件已移除）` });
+    }
+    return h('button', {
+      type: 'button', class: 'lineage-link', title: entry.path,
+      text: `${entry.name}${entry.mode_label ? ' · ' + entry.mode_label : ''}`,
+      on: { click: () => void openByPath(entry.path) },
+    });
+  };
+
+  if (data.parent) {
+    const p = data.parent;
+    host.appendChild(h('div', null,
+      h('span', { class: 'lineage-title', text: '细化自：' }), itemNode(p),
+      p.params_summary ? h('span', { style: 'color:var(--muted);', text: `　${p.params_summary}` }) : null));
+  }
+  for (const c of children) {
+    const row = h('div', { class: 'lineage-child' });
+    if (c.exists) {
+      row.appendChild(h('button', {
+        type: 'button', class: 'lineage-thumb-btn', title: '打开细化结果',
+        on: { click: () => void openByPath(c.path) },
+      }, h('img', {
+        src: `${API_BASE}/image-thumbnail?path=${encodeURIComponent(c.path)}&size=96x96&t=${c.created_at || ''}`,
+        alt: c.name, loading: 'lazy',
+      })));
+    }
+    row.appendChild(h('div', { style: 'flex:1;min-width:0;' },
+      h('div', null, itemNode(c)),
+      h('div', { style: 'color:var(--muted);', text: `${c.mode_label || ''}${c.params_summary ? ' · ' + c.params_summary : ''}` })));
+    host.appendChild(row);
+  }
+  if (children.length) {
+    host.appendChild(h('div', { style: 'margin-top:2px;' },
+      h('span', { class: 'lineage-title', text: `细化结果（${children.length}）：` }), '点击缩略图或名称打开'));
+  }
+
+  const chain = data.chain || [];
+  if (chain.length > 2) {
+    const chainRow = h('div', { style: 'margin-top:4px;' }, h('span', { class: 'lineage-title', text: '迭代链：' }));
+    chain.forEach((c, i) => {
+      if (i > 0) chainRow.appendChild(document.createTextNode(' → '));
+      const isCur = String(c.path).toLowerCase() === String(path).toLowerCase();
+      if (isCur) chainRow.appendChild(h('strong', { text: c.name }));
+      else chainRow.appendChild(itemNode(c));
+    });
+    host.appendChild(chainRow);
+  }
+  host.hidden = false;
+}

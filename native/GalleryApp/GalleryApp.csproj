@@ -60,6 +60,7 @@
     <EmbeddedResource Include="web\js\compare.js" LogicalName="GalleryWeb.js.compare.js" />
     <EmbeddedResource Include="web\js\workflow_ui.js" LogicalName="GalleryWeb.js.workflow_ui.js" />
     <EmbeddedResource Include="web\js\comfy_ui.js" LogicalName="GalleryWeb.js.comfy_ui.js" />
+    <EmbeddedResource Include="web\js\refine_ui.js" LogicalName="GalleryWeb.js.refine_ui.js" />
   </ItemGroup>
 
 </Project>

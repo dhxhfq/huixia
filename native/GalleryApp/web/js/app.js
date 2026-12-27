@@ -18,6 +18,7 @@ import { initRecipeModule, loadRecipesView, saveCurrentImageAsRecipe } from './r
 import { initCompareModule } from './compare.js';
 import { initWorkflowUiModule } from './workflow_ui.js';
 import { initComfyUiModule, mountComfySettings } from './comfy_ui.js';
+import { initRefineModule } from './refine_ui.js';
 
 const VIEW_TITLES = {
   album: '全部图片', favorite: '♥ 收藏夹', status: '状态筛选', recycle: '回收站',
@@ -246,7 +247,8 @@ function bindEvents() {
   initInspector({ onMetaChanged: () => { renderLoadedSoft(); } });
   initSettings({ afterBoundDirsChange: async () => { const dirs = await getScanDirs(); state.boundDirs = dirs; renderScopeOptions(dirs); await loadTagFilters(); }, renderComfySettings: mountComfySettings });
   initComfyUiModule();
-  initSidebar({ switchView, loadImages });
+  initRefineModule({ switchView, loadImages, openImage });
+  initSidebar({ switchView, loadImages, openRefineTasks: () => { if (uiHooks.openRefineTasks) uiHooks.openRefineTasks(); } });
   initBatchExtra({ loadImages, exitBatch: exitBatchMode, refreshSidebar: () => { void loadCollectionsList(); } });
   initContextMenu({ openImage: (index) => openImage(index), loadImages: (opts) => loadImages(opts) });
   initCompareModule();

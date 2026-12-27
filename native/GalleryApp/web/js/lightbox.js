@@ -3,6 +3,7 @@ import { parseGenInfo, parseParameterPairs } from './metadata.js';
 import { askConfirm, elements, hideLightbox, renderMetadata, setFavoriteButton, showLightbox, showToast, updateCardFavorite } from './view.js';
 import { currentFile, getOriginMap, refreshOriginMap, state } from './state.js';
 import { loadInspectorForFile } from './inspector.js';
+import { refreshLightboxLineage } from './refine_ui.js';
 
 let h = { loadImages: async () => {}, reloadImagesPreservingCount: null, updateRecycleCount: async () => {} };
 
@@ -198,6 +199,7 @@ export async function openImage(index) {
   showLightbox(file, imageUrl(file), state.mode);
   fitLightbox();
   void loadInspectorForFile(file);
+  void refreshLightboxLineage(file.fullpath);
   const checkSeq = ++favoriteCheckSeq;
   setFavoriteButton(Boolean(file.favorite));
   if (state.mode === 'album') {

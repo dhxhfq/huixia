@@ -22,6 +22,8 @@ export const uiHooks = {
   openCompare: null,
   exportCleanFiles: null,
   copyWorkflowJson: null,
+  openRefineDialog: null,
+  openRefineTasks: null,
 };
 
 export const currentFile = () => state.files[state.activeIndex] || null;
