@@ -10,7 +10,7 @@
 # 编译单文件 EXE → native\publish\绘匣.exe
 ./scripts/build.ps1
 
-# 完整自包含回归（合成 220 张 PNG → 无界面后端 4 套 → 界面 6 套 → 清理）
+# 完整自包含回归（合成 220 张 PNG → 无界面后端 5 套 → 界面 9 套 → 清理）
 python scripts/run_tests.py
 
 # 仅后端回归（CI 使用）
@@ -27,10 +27,11 @@ python native/test_comfy_api.py
 
 - **启动顺序**：`Program.Main` → `AppPaths.Initialize`（解析数据目录/回收站/导出目录）→ 单实例互斥体 → `MainForm`（DB、同步、`LocalServer`、WebView2）或 `--headless`（无界面服务）。`AppPaths.NativeDataDir` 下存放 `gallery.db`、`thumbs/`、`backups/`、`app.log`、`webview2/`。
 - **前端嵌入**：`native/GalleryApp/web/` 下的 `.js/.css/.html/.png` 由 `GalleryApp.csproj` 逐个以 `EmbeddedResource` 嵌入，`LocalServer` 通过 `GalleryWeb.<路径点分隔>` 读取。新增静态文件必须同步修改 csproj。
-- **路径安全**：所有文件读写接口必须经 `PathSafety` 校验（绑定目录 / 回收站 / LoRA 目录）；回收站目录与导出目录来自 `AppPaths`/`PathSafety`，禁止在代码或前端硬编码本机路径。
+- **路径安全**：所有文件读写接口必须经 `PathSafety` 校验（绑定目录 / 回收站 / 细化结果目录 / LoRA 目录）；回收站目录、细化结果目录（`<数据目录>\refined`）与导出目录来自 `AppPaths`/`PathSafety`，禁止在代码或前端硬编码本机路径。`PathSafety.GetGalleryRoots(db)` = 绑定目录 + refined，是检索与同步的统一根目录口径；refined 由程序自动管理，禁止手动绑定，也不作为移动写入目标。
 - **本地 HTTP 安全**：`LocalServer.HandleAsync` 统一校验 Host、Origin、Sec-Fetch-Site、JSON Content-Type 与请求体大小；路由注册集中在各 `*Endpoints.cs`。
-- **原图红线**：相册内删除只移入回收站并写 `recycle_origins`；永久删除仅回收站视图且服务端只允许回收站路径；不提供批量重命名/整理原图接口；`/move_files` 源限绑定目录/回收站。
-- **ComfyUI 护栏**：`/api/comfy/queue` 在服务端强制二次预检，失败返回 400 且不调用 ComfyUI `/prompt`；不修改 ComfyUI 配置文件、不重启 ComfyUI。
+- **原图红线**：相册内删除只移入回收站并写 `recycle_origins`；永久删除仅回收站视图且服务端只允许回收站路径；不提供批量重命名/整理原图接口；`/move_files` 源限绑定目录、回收站或细化结果目录。
+- **ComfyUI 护栏**：`/api/comfy/queue` 与 `/api/refine/queue` 都在服务端强制二次预检，失败返回 400 且不调用 ComfyUI `/prompt`；不修改 ComfyUI 配置文件、不重启 ComfyUI。
+- **细化闭环约束**：`RefineGraphBuilder` 使用固定模板构图（img2img / upscale），不改造源图工作流、永不改写源图；提交前必须上传源图（本机先传，远程地址仅在用户确认后上传，prepare 时用 `deferredUploads` 跳过 LoadImage 枚举校验）；结果优先认领绑定目录中的输出、其次按名匹配近期入库图片、最后 `/view` 下载到 `refined\<日期>\` 并入库；`RefineJobTracker` 是单飞循环，离线时保持任务状态不变，运行中取消必须先确认 `/queue` 里运行的就是本任务才发 `/interrupt`；重试沿用落库的实际 seed。
 - **SQL**：全部参数化；`LIKE ... ESCAPE '|'` 配合 `EscapeLike`（不要用反斜杠转义）。
 
 ## 测试约定
