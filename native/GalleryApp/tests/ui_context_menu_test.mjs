@@ -149,6 +149,10 @@ try {
     document.querySelector('#sideNav [data-view="recycle"]').click();
     await sleep(900);
     const recycleCards = [...document.querySelectorAll('#grid [data-fullpath]')];
+    // 回收站视图只保留顶栏一个「返回全部图片」入口（黄色提示条内不再重复放按钮）
+    const backButtons = [...document.querySelectorAll('#topbar button')]
+      .filter(b => !b.closest('[hidden]') && b.offsetParent !== null && norm(b).includes('返回全部图片'))
+      .map(b => b.id);
     rightClick(recycleCards[0]);
     await sleep(80);
     const recycleMenu = document.querySelector('.ctx-menu');
@@ -182,7 +186,7 @@ try {
       beforeTotal, barVisible, selected, statText, header1,
       confirmOpen1, confirmTitle1, afterCancelTotal, stillSelected,
       moved, afterMoveTotal, recycleCountAfterMove, barHiddenAfterMove, menuClosedAfterAction,
-      recycleCards: recycleCards.length, recycleHeader,
+      recycleCards: recycleCards.length, recycleHeader, backButtons,
       recycleHasRestore: recycleLabels.some(x => x === '恢复原位置') || recycleLabels.some(x => x.startsWith('恢复原位置')),
       recycleHasPurge: recycleLabels.some(x => x === '永久删除') || recycleLabels.some(x => x.startsWith('永久删除')),
       recycleSelected, confirmTitle2, restored, afterRestoreTotal, recycleCountAfterRestore, albumCards,
@@ -205,6 +209,7 @@ const ok = !results.error
   && m.confirmOpen1 && m.confirmTitle1 === '批量移到回收站' && m.afterCancelTotal === 220 && m.stillSelected === 2
   && m.moved && m.afterMoveTotal === 218 && m.recycleCountAfterMove === '2' && m.barHiddenAfterMove && m.menuClosedAfterAction
   && m.recycleCards === 2 && m.recycleHasRestore && m.recycleHasPurge
+  && Array.isArray(m.backButtons) && m.backButtons.length === 1 && m.backButtons[0] === 'backAlbumBtn'
   && m.recycleSelected === 2 && m.recycleHeader.includes('已选2张图片') && m.confirmTitle2 === '批量恢复原位置'
   && m.restored && m.afterRestoreTotal === 220 && m.recycleCountAfterRestore === '0' && m.albumCards > 0
   && jsErrors.length === 0;

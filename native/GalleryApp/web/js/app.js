@@ -344,7 +344,6 @@ function bindEvents() {
   });
 
   document.getElementById('backAlbumBtn')?.addEventListener('click', () => switchView('album'));
-  document.getElementById('recycleBarBackBtn')?.addEventListener('click', () => switchView('album'));
   document.getElementById('focusModeBtn')?.addEventListener('click', () => setFocusMode(!state.focusMode));
   document.getElementById('openSettingsBtn')?.addEventListener('click', () => { void openSettingsDialog(); });
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {

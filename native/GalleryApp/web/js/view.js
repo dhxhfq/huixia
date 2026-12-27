@@ -15,7 +15,7 @@ const ids = [
   'sideStatusList', 'assetInspectorHost', 'compareModal', 'compareModalBox', 'shortcutsModal', 'shortcutsBody',
   'shortcutsCloseBtn', 'saveRecipeBtn', 'remixBtn', 'copyWorkflowBtn', 'exportWorkflowBtn', 'cleanExportBtn',
   'findSimilarClusterBtn', 'compareCurrentBtn', 'viewWorkflowNodesBtn', 'batchFavAddBtn', 'batchFavRemoveBtn', 'batchStatusBtn', 'batchTagBtn', 'batchCollectionBtn',
-  'batchCompareBtn', 'batchExportBtn', 'recycleBarBackBtn', 'workspaceContent',
+  'batchCompareBtn', 'batchExportBtn', 'workspaceContent',
   'refineBtn', 'lbLineage', 'refineBadge',
 ];
 
