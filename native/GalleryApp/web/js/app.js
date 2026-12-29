@@ -531,6 +531,25 @@ async function boot() {
         switchView('album', { keepFilters: true });
       });
     },
+    onFilterStatus: (status) => {
+      state.statuses = [Number(status)];
+      switchView('album', { keepFilters: true });
+    },
+    onFilterRating: (rating) => {
+      state.ratings = [Number(rating)];
+      switchView('album', { keepFilters: true });
+    },
+    onFilterDate: (date) => {
+      const day = String(date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+      state.dateFrom = day;
+      state.dateTo = day;
+      if (elements.dateFrom) elements.dateFrom.value = day;
+      if (elements.dateTo) elements.dateTo.value = day;
+      switchView('album', { keepFilters: true });
+    },
+    onOpenAll: () => switchView('album'),
+    onOpenSettings: () => openSettingsDialog(),
   });
   registerViewLoader('loras', loadLorasView);
   registerViewLoader('analytics', loadAnalyticsView);

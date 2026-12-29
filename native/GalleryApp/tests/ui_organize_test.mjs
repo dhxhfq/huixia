@@ -114,6 +114,16 @@ try {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     document.querySelector('#sideNav [data-view="analytics"]').click();
     await sleep(1200);
+    const overview = {
+      kpiCount: document.querySelectorAll('#analyticsView .kpi-card').length,
+      trendCols: document.querySelectorAll('#analyticsView .trend-col').length,
+      legendRows: document.querySelectorAll('#analyticsView .legend-row').length,
+      rankRows: document.querySelectorAll('#analyticsView .rank-row').length,
+      duplicateTooltips: [...document.querySelectorAll('.info-tip')].filter((e) => e.hasAttribute('title')).length,
+    };
+    if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0) {
+      throw new Error('analytics overview layout failed: ' + JSON.stringify(overview));
+    }
     const btn = [...document.querySelectorAll('#analyticsView button')].find((b) => b.textContent === '开始检查');
     btn?.click();
     let text = '';

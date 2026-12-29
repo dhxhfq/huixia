@@ -31,14 +31,17 @@ export const clear = (node) => { if (node) node.replaceChildren(); };
 /** 轻量提示标：界面只放一个小 ?，说明文字放进悬停/键盘聚焦时显示的浮层，不省略也不抢主视觉。 */
 export function infoTip(text, extraClass = '') {
   const t = String(text || '');
+  // 只使用 CSS 自定义浮层；不要再设置原生 title，否则悬停时会同时出现两套提示。
   return h('span', {
     class: `info-tip${extraClass ? ' ' + extraClass : ''}`, tabindex: '0', role: 'note',
-    'aria-label': t, title: t, dataset: { tip: t },
+    'aria-label': t, dataset: { tip: t },
   });
 }
 
 export function setTip(el, text) {
   if (!el) return;
   const t = String(text || '');
-  el.dataset.tip = t; el.title = t; el.setAttribute('aria-label', t);
+  el.dataset.tip = t;
+  el.setAttribute('aria-label', t);
+  el.removeAttribute('title');
 }

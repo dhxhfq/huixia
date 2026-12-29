@@ -1,9 +1,26 @@
 import { getAnalytics, getModelHealth } from './api.js';
 import { h, clear, infoTip } from './dom.js';
-import { elements, showToast } from './view.js';
-import { state } from './state.js';
+import { elements, STATUS_META } from './view.js';
 
-let hooks = { onFilterTag: () => {}, onFilterLora: () => {} };
+const STATUS_COLORS = { 1: '#1f9d55', 2: '#d64545', 3: '#2b7de9' };
+const RATING_COLORS = {
+  5: '#c88419',
+  4: '#d99a2b',
+  3: '#e5b454',
+  2: '#efcd85',
+  1: '#f4dfb4',
+  0: 'var(--panel-2)',
+};
+
+let hooks = {
+  onFilterTag: () => {},
+  onFilterLora: () => {},
+  onFilterStatus: () => {},
+  onFilterRating: () => {},
+  onFilterDate: () => {},
+  onOpenAll: () => {},
+  onOpenSettings: () => {},
+};
 
 export function initAnalyticsModule(outerHooks) {
   hooks = { ...hooks, ...outerHooks };
@@ -15,8 +32,8 @@ export async function loadAnalyticsView() {
   clear(host);
   host.appendChild(h('div', { class: 'module-toolbar' }, h('span', { text: '正在统计图库数据…', style: 'color:var(--muted);' })));
   try {
-    const a = await getAnalytics();
-    renderAnalytics(host, a);
+    const data = await getAnalytics();
+    renderAnalytics(host, data);
   } catch (e) {
     clear(host);
     host.appendChild(h('div', { class: 'empty-panel', text: '统计加载失败：' + e.message }));
@@ -25,101 +42,316 @@ export async function loadAnalyticsView() {
 
 function renderAnalytics(host, a) {
   clear(host);
-  const fav4 = (a.rating_dist || []).find((x) => x.label.startsWith('4'))?.count || 0;
-  const fav5 = (a.rating_dist || []).find((x) => x.label.startsWith('5'))?.count || 0;
-  const highRated = Number(fav4) + Number(fav5);
-  const highPct = Math.round(highRated / Math.max(1, Number(a.total_images || 1)) * 100);
 
-  host.appendChild(h('div', { class: 'stat-cards' },
-    statCard(String(a.total_images ?? 0), '当前索引 PNG 总数'),
-    statCard(`${a.total_gb ?? 0} GB`, '图片占用空间'),
-    statCard(`${a.avg_mp ?? 0} MP`, '平均像素规模'),
-    statCard(String(highRated), `4–5 星高分图（占 ${highPct}%）`),
-    statCard(String(a.bound_dirs ?? 0), '已绑定扫描目录数')));
-  host.appendChild(h('div', { class: 'module-toolbar', style: 'justify-content:flex-end;margin-top:-8px;' },
-    h('button', { class: 'button', text: '↻ 刷新统计', on: { click: () => void loadAnalyticsView() } })));
+  const total = Number(a.total_images || 0);
+  const ratingMap = new Map((a.rating_dist || []).map((x) => [ratingValue(x.label), Number(x.count || 0)]));
+  const statusMap = new Map((a.status_dist || []).map((x) => [Number(x.id), Number(x.count || 0)]));
+  const highRated = (ratingMap.get(4) || 0) + (ratingMap.get(5) || 0);
+  const highPct = percent(highRated, total);
+  const pending = statusMap.get(3) || 0;
 
-  const cols = h('div', { class: 'stat-columns' });
-  cols.appendChild(barCard('主模型使用 Top 12（点击筛选）', a.model_top || [], (it) => hooks.onFilterTag('Model', it.name)));
-  cols.appendChild(barCard('LoRA 使用 Top 12（点击查看图片）', a.lora_top || [], (it) => hooks.onFilterLora(it.name)));
-  cols.appendChild(barCard('采样器使用 Top 12（点击筛选）', a.sampler_top || [], (it) => hooks.onFilterTag('Sampler', it.name)));
-  cols.appendChild(barCard('星标评分分布', a.rating_dist || [], null, 'label'));
-  cols.appendChild(barCard('工作流状态分布', a.status_dist || [], null, 'label'));
-  cols.appendChild(barCard('近期出图日期分布（按文件修改日）', [...(a.daily || [])].reverse(), null, 'date', true));
-  host.appendChild(cols);
-  host.appendChild(buildHealthCard());
+  host.appendChild(renderHeader());
+  host.appendChild(h('div', { class: 'kpi-grid' },
+    kpiCard({ value: String(total), label: 'PNG 总数', sub: '查看全部图片', click: () => hooks.onOpenAll() }),
+    kpiCard({ value: String(a.total_gb ?? 0), unit: 'GB', label: '占用空间' }),
+    kpiCard({ value: String(a.avg_mp ?? 0), unit: 'MP', label: '平均像素规模' }),
+    kpiCard({
+      value: String(pending),
+      label: '待精修',
+      sub: `4–5 星高分图 ${highRated} 张 · 占 ${highPct}%`,
+      accent: true,
+      click: pending > 0 ? () => hooks.onFilterStatus(3) : null,
+    })));
+
+  const grid = h('div', { class: 'analytics-grid' });
+  grid.appendChild(trendCard(a.daily || []));
+  grid.appendChild(compositionCard(total, ratingMap, statusMap));
+  grid.appendChild(rankCard('主模型 Top 12', a.model_top || [], total, (it) => hooks.onFilterTag('Model', it.name), '按图片元数据中的模型标签统计；点击一行可筛选使用该模型的图片。'));
+  grid.appendChild(rankCard('LoRA Top 12', a.lora_top || [], total, (it) => hooks.onFilterLora(it.name), '按图片引用的 LoRA 标签统计；一张图可引用多个 LoRA，点击一行查看对应图片。'));
+  grid.appendChild(rankCard('采样器 Top 12', a.sampler_top || [], total, (it) => hooks.onFilterTag('Sampler', it.name), '按生成参数中的采样器统计；点击一行可筛选使用该采样器的图片。'));
+  grid.appendChild(healthCard());
+  host.appendChild(grid);
+
+  host.appendChild(h('div', { class: 'analytics-footer' },
+    h('span', { text: `已绑定 ${Number(a.bound_dirs || 0)} 个扫描目录` }),
+    infoTip('这里只统计你主动绑定的图片目录；由绘匣自动管理的 refined 细化结果目录会参与图库检索，但不在设置的普通扫描目录列表中重复显示。'),
+    h('button', { type: 'button', class: 'button', text: '管理目录', on: { click: () => hooks.onOpenSettings() } })));
 }
 
-function buildHealthCard() {
-  const card = h('div', { class: 'bar-card', style: 'margin-top:14px;' },
-    h('div', { style: 'display:flex;align-items:center;gap:6px;' },
-      h('h3', { style: 'margin:0;', text: '模型 / LoRA 健康检查（对照当前 ComfyUI）' }),
-      infoTip('检查图库里用到的模型与 LoRA 在当前 ComfyUI 中是否都存在，列出缺失项和对应图片数；只提示，不自动下载、不改 ComfyUI 配置。')));
-  const out = h('div');
-  const btn = h('button', { class: 'button button-primary', style: 'margin-top:8px;', text: '开始检查' });
-  card.appendChild(h('div', { style: 'margin-bottom:8px;' }, btn));
-  card.appendChild(out);
+function renderHeader() {
+  return h('div', { class: 'analytics-head' },
+    h('div', {},
+      h('h2', { text: '使用统计' }),
+      h('p', { class: 'analytics-sub', text: '按当前已索引图片汇总，点击图表条目可直接跳到对应图库结果。' })),
+    h('button', { type: 'button', class: 'button analytics-refresh', text: '刷新统计', on: { click: () => void loadAnalyticsView() } }));
+}
 
-  const run = async () => {
-    btn.disabled = true; btn.textContent = '正在检查…';
+function kpiCard({ value, unit = '', label, sub = '', accent = false, click = null }) {
+  const inner = [
+    h('div', { class: 'kpi-value' }, value, unit ? h('span', { class: 'kpi-unit', text: unit }) : null),
+    h('div', { class: 'kpi-label', text: label }),
+    sub ? h('div', { class: 'kpi-sub', text: sub }) : null,
+  ];
+  const cls = `kpi-card${accent ? ' is-accent' : ''}${click ? ' is-clickable' : ''}`;
+  if (click) return h('button', { type: 'button', class: cls, on: { click } }, ...inner);
+  return h('div', { class: cls }, ...inner);
+}
+
+function trendCard(daily) {
+  const card = h('section', { class: 'analytics-panel span-7' },
+    panelHead('近期出图趋势', '按图片生成日期统计最近 14 个自然日；没有日期的图片不计入。点击有图片的日期可筛选当天结果。'));
+
+  const items = daily.slice(-14);
+  if (!items.length) {
+    card.appendChild(h('div', { class: 'analytics-empty', text: '暂无日期数据' }));
+    return card;
+  }
+
+  const max = Math.max(1, ...items.map((x) => Number(x.count || 0)));
+  const chart = h('div', { class: 'trend-chart' });
+  const peak = items.reduce((best, x) => (Number(x.count || 0) > Number(best?.count || 0) ? x : best), items[0]);
+
+  for (const it of items) {
+    const count = Number(it.count || 0);
+    const date = String(it.date || '');
+    const barHeight = count > 0 ? Math.max(8, Math.round(count / max * 100)) : 2;
+    const classes = ['trend-col'];
+    if (count > 0) classes.push('has-data');
+    if (it === peak && count > 0) classes.push('is-peak');
+
+    const col = h(count > 0 ? 'button' : 'div', {
+      type: count > 0 ? 'button' : null,
+      class: classes.join(' '),
+      title: count > 0 ? `${date}：${count} 张（点击筛选当天）` : `${date}：0 张`,
+      'aria-label': `${date}：${count} 张`,
+      disabled: count === 0,
+      on: count > 0 ? { click: () => hooks.onFilterDate(date) } : null,
+    },
+      h('span', { class: 'trend-bars' }, h('span', { class: 'trend-bar', style: `height:${barHeight}%;` })),
+      h('span', { class: 'trend-date', text: date.slice(5).replace('-', '/') }));
+    chart.appendChild(col);
+  }
+  card.appendChild(chart);
+  return card;
+}
+
+function compositionCard(total, ratingMap, statusMap) {
+  const card = h('section', { class: 'analytics-panel span-5' },
+    panelHead('评分与状态', '评分按全部图片统计；工作流状态只统计已标记为精选、淘汰或待精修的图片。点击图例可直接筛选。'));
+
+  const ratingRows = [5, 4, 3, 2, 1, 0].map((rating) => ({
+    key: rating,
+    label: rating === 0 ? '未评分' : `${rating} 星`,
+    count: ratingMap.get(rating) || 0,
+    color: RATING_COLORS[rating],
+    click: () => hooks.onFilterRating(rating),
+  }));
+
+  card.appendChild(h('div', { class: 'comp-block' },
+    h('div', { class: 'comp-title' }, h('span', { text: '评分构成' }), h('span', { text: `${total} 张` })),
+    stackedBar(ratingRows, total),
+    legend(ratingRows, total)));
+
+  const statusRows = STATUS_META.filter((x) => x.id > 0).map((s) => ({
+    key: s.id,
+    label: s.label,
+    count: statusMap.get(s.id) || 0,
+    color: STATUS_COLORS[s.id] || 'var(--muted)',
+    click: () => hooks.onFilterStatus(s.id),
+  }));
+  const markedTotal = statusRows.reduce((sum, x) => sum + x.count, 0);
+
+  card.appendChild(h('div', { class: 'comp-block' },
+    h('div', { class: 'comp-title' },
+      h('span', { text: '工作流状态' }),
+      h('span', { text: markedTotal ? `${markedTotal} 张已标记` : '尚未标记' })),
+    markedTotal ? stackedBar(statusRows, markedTotal) : h('div', { class: 'analytics-empty compact', text: '还没有精选、淘汰或待精修标记' }),
+    legend(statusRows, markedTotal)));
+
+  return card;
+}
+
+function stackedBar(rows, denominator) {
+  const bar = h('div', { class: 'seg-bar', role: 'img', 'aria-label': '构成比例条' });
+  for (const row of rows) {
+    const width = percent(row.count, denominator);
+    if (width <= 0) continue;
+    bar.appendChild(h('span', {
+      class: 'seg',
+      style: `width:${width}%;background:${row.color};`,
+      title: `${row.label}：${row.count} 张（${width}%）`,
+    }));
+  }
+  return bar;
+}
+
+function legend(rows, denominator) {
+  const host = h('div', { class: 'legend' });
+  for (const row of rows) {
+    const pct = percent(row.count, denominator);
+    host.appendChild(h('button', {
+      type: 'button',
+      class: 'legend-row',
+      disabled: row.count === 0,
+      title: row.count > 0 ? `${row.label}：${row.count} 张（点击筛选）` : `${row.label}：0 张`,
+      on: { click: row.click },
+    },
+      h('span', { class: 'legend-dot', style: `background:${row.color};` }),
+      h('span', { class: 'legend-name', text: row.label }),
+      h('span', { class: 'legend-count', text: String(row.count) }),
+      h('span', { class: 'legend-pct', text: `${pct}%` })));
+  }
+  return host;
+}
+
+function rankCard(title, items, total, onClick, tip) {
+  const card = h('section', { class: 'analytics-panel span-4 rank-card' }, panelHead(title, tip));
+  if (!items.length) {
+    card.appendChild(h('div', { class: 'analytics-empty', text: '暂无数据' }));
+    return card;
+  }
+
+  const max = Math.max(1, ...items.map((x) => Number(x.count || 0)));
+  const list = h('div', { class: 'rank-list' });
+  items.slice(0, 12).forEach((it, index) => {
+    const count = Number(it.count || 0);
+    const width = Math.max(4, Math.round(count / max * 100));
+    list.appendChild(h('button', {
+      type: 'button',
+      class: `rank-row${index < 3 ? ' is-top' : ''}`,
+      title: `${it.name}：${count} 张（点击筛选）`,
+      on: { click: () => onClick(it) },
+    },
+      h('span', { class: 'rank-index', text: String(index + 1) }),
+      h('span', { class: 'rank-name', text: String(it.name || '未命名') }),
+      h('span', { class: 'rank-meter' }, h('i', { style: `width:${width}%;` })),
+      h('span', { class: 'rank-count', text: String(count) }),
+      h('span', { class: 'rank-pct', text: `${percent(count, total)}%` })));
+  });
+  card.appendChild(list);
+  return card;
+}
+
+function healthCard() {
+  let open = false;
+  const pill = h('span', { class: 'badge', text: '未检查' });
+  const body = h('div', { class: 'health-body', hidden: true });
+  const chevron = h('span', { class: 'health-chevron', text: '⌄' });
+
+  const setOpen = (value) => {
+    open = value;
+    body.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+
+  const toggle = h('button', {
+    type: 'button',
+    class: 'health-toggle',
+    'aria-expanded': 'false',
+    on: { click: () => setOpen(!open) },
+  },
+    h('span', { class: 'health-title', text: 'ComfyUI 模型 / LoRA 健康检查' }),
+    pill,
+    chevron);
+
+  const card = h('section', { class: 'analytics-panel span-12 health-panel' },
+    h('div', { class: 'health-head' },
+      toggle,
+      infoTip('对照当前 ComfyUI 的 /object_info 检查图库引用的模型与 LoRA 是否存在；只提示，不自动下载、不改 ComfyUI 配置。')),
+    body);
+
+  const renderInitial = () => {
+    clear(body);
+    const btn = h('button', { type: 'button', class: 'button button-primary', text: '开始检查' });
+    const out = h('div');
+    btn.addEventListener('click', () => {
+      setOpen(true);
+      void run(btn, out);
+    });
+    body.appendChild(h('div', { class: 'health-actions' }, btn));
+    body.appendChild(out);
+  };
+
+  const run = async (btn, out) => {
+    btn.disabled = true;
+    btn.textContent = '正在检查…';
     clear(out);
     try {
       const r = await getModelHealth();
-      if (!r.online) { out.appendChild(h('div', { class: 'module-card-meta', text: '无法检查：' + (r.error || 'ComfyUI 未连接') })); return; }
+      if (!r.online) {
+        pill.className = 'badge warn';
+        pill.textContent = '未连接';
+        out.appendChild(h('div', { class: 'health-summary', text: '无法检查：' + (r.error || 'ComfyUI 未连接') }));
+        return;
+      }
+
       const missingModels = (r.models || []).filter((x) => x.missing);
       const missingLoras = (r.loras || []).filter((x) => x.missing);
       const totalMissing = missingModels.length + missingLoras.length;
-      out.appendChild(h('div', { style: 'margin-bottom:6px;' },
-        h('span', { class: `badge ${totalMissing ? 'warn' : 'ok'}`, text: totalMissing ? `发现 ${totalMissing} 项缺失` : '全部可用' }),
-        h('span', { class: 'module-card-meta', style: 'margin-left:8px;', text: `图库引用模型 ${(r.models || []).length} 个 / LoRA ${(r.loras || []).length} 个 · 当前 ComfyUI 可用模型 ${r.available_models ?? 0} 个 / LoRA ${r.available_loras ?? 0} 个 · ${r.origin || ''}` })));
-      if (!totalMissing) { out.appendChild(h('div', { class: 'module-card-meta', text: '图库中引用的模型与 LoRA 在当前 ComfyUI 中都能找到。' })); return; }
+
+      pill.className = `badge ${totalMissing ? 'warn' : 'ok'}`;
+      pill.textContent = totalMissing ? `${totalMissing} 项缺失` : '全部可用';
+      out.appendChild(h('div', { class: 'health-summary' },
+        h('strong', { text: totalMissing ? `发现 ${totalMissing} 项缺失。` : '图库引用项均可在当前 ComfyUI 中找到。' }),
+        h('span', {
+          text: ` 模型 ${(r.models || []).length} 个 / LoRA ${(r.loras || []).length} 个；当前可用模型 ${r.available_models ?? 0} 个、LoRA ${r.available_loras ?? 0} 个。${r.origin || ''}`,
+        })));
+
       const renderList = (title, items, onClick) => {
         if (!items.length) return;
-        out.appendChild(h('div', { class: 'module-card-meta', style: 'margin:6px 0 2px;font-weight:600;', text: title }));
+        out.appendChild(h('div', { class: 'health-list-title', text: title }));
+        const list = h('div', { class: 'health-missing-list' });
         for (const it of items.slice(0, 60)) {
-          out.appendChild(h('div', {
-            class: 'bar-row', style: 'cursor:pointer;', title: '点击查看使用该模型的图片',
+          list.appendChild(h('button', {
+            type: 'button',
+            class: 'health-row',
+            title: '点击查看使用该文件的图片',
             on: { click: () => onClick(it.name) },
           },
             h('span', { class: 'badge warn', text: '缺失' }),
-            h('div', { class: 'bar-label', style: 'margin-left:6px;', text: it.name }),
-            h('span', { text: `${it.count} 张` })));
+            h('span', { class: 'health-name', text: it.name }),
+            h('span', { class: 'health-count', text: `${it.count} 张` })));
         }
+        out.appendChild(list);
       };
-      renderList('缺失的模型（点击筛选使用图片）', missingModels, (n) => hooks.onFilterTag('Model', n));
-      renderList('缺失的 LoRA（点击筛选使用图片）', missingLoras, (n) => hooks.onFilterLora(n));
-      out.appendChild(h('div', { class: 'module-card-meta', style: 'margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;' },
-        h('span', { text: '可按上方缺失项补文件或核对文件名' }),
-        infoTip('处理建议：把缺失文件补到 ComfyUI 对应模型/LoRA 目录，或确认文件名与元数据记录一致；绘匣不会自动下载或改动你的文件。')));
+
+      renderList('缺失模型（点击筛选使用图片）', missingModels, (name) => hooks.onFilterTag('Model', name));
+      renderList('缺失 LoRA（点击筛选使用图片）', missingLoras, (name) => hooks.onFilterLora(name));
+
+      if (totalMissing) {
+        out.appendChild(h('div', { class: 'health-tip' },
+          h('span', { text: '可补文件或核对文件名；绘匣不会自动下载或修改 ComfyUI 文件。' }),
+          infoTip('把缺失文件补到 ComfyUI 对应模型/LoRA 目录，或确认文件名与图片元数据记录一致。')));
+      }
+      setOpen(true);
     } catch (e) {
-      out.appendChild(h('div', { class: 'module-card-meta', text: '检查失败：' + e.message }));
-    } finally { btn.disabled = false; btn.textContent = '重新检查'; }
+      pill.className = 'badge warn';
+      pill.textContent = '检查失败';
+      out.appendChild(h('div', { class: 'health-summary', text: '检查失败：' + e.message }));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '重新检查';
+    }
   };
-  btn.addEventListener('click', () => void run());
+
+  renderInitial();
   return card;
 }
 
-function statCard(value, label) {
-  return h('div', { class: 'stat-card' }, h('div', { class: 'stat-card-value', text: value }), h('div', { class: 'stat-card-label', text: label }));
+function panelHead(title, tip) {
+  return h('div', { class: 'panel-head' },
+    h('h3', { text: title }),
+    tip ? infoTip(tip) : null);
 }
 
-function barCard(title, items, onClick, labelKey = 'name', hideZero = false) {
-  const card = h('div', { class: 'bar-card' }, h('h3', { text: title }));
-  const max = Math.max(1, ...items.map((x) => Number(x.count || 0)));
-  const visible = hideZero ? items : items;
-  if (!visible.length) { card.appendChild(h('div', { class: 'module-card-meta', text: '暂无数据' })); return card; }
-  for (const it of visible) {
-    const cnt = Number(it.count || 0);
-    const label = String(it[labelKey] ?? '');
-    const row = h('div', {
-      class: 'bar-row', style: onClick ? 'cursor:pointer;' : '',
-      title: onClick ? `${label}：${cnt} 张（点击筛选）` : `${label}：${cnt}`,
-      on: { click: () => { if (onClick && cnt > 0) onClick(it); } },
-    },
-      h('div', { class: 'bar-label', text: label }),
-      h('div', { class: 'bar-track' }, h('div', { class: 'bar-fill', style: `width:${Math.max(1, Math.round(cnt / max * 100))}%;` })),
-      h('span', { text: String(cnt) }));
-    card.appendChild(row);
-  }
-  return card;
+function ratingValue(label) {
+  const match = String(label || '').match(/\d+/);
+  return match ? Number(match[0]) : 0;
+}
+
+function percent(count, total) {
+  const n = Number(count || 0);
+  const d = Number(total || 0);
+  if (n <= 0 || d <= 0) return 0;
+  return Math.round(n / d * 100);
 }

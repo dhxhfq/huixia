@@ -130,7 +130,14 @@ public static class LoraAndStatsService
         var ratingMap = new Dictionary<int, long>();
         using (var c = conn.CreateCommand())
         {
-            c.CommandText = "SELECT rating, COUNT(*) FROM asset_meta GROUP BY rating";
+            // 只统计仍在 images 索引中的图片：图片移到回收站/删除后 asset_meta 可能保留为历史元数据，
+            // 直接聚合会让统计数字与图库筛选结果不一致。
+            c.CommandText = """
+                SELECT am.rating, COUNT(*)
+                FROM asset_meta am
+                JOIN images i ON i.path = am.image_path
+                GROUP BY am.rating
+                """;
             using var r = c.ExecuteReader();
             while (r.Read()) ratingMap[r.GetInt32(0)] = r.GetInt64(1);
         }
@@ -141,7 +148,12 @@ public static class LoraAndStatsService
         var statusMap = new Dictionary<int, long>();
         using (var c = conn.CreateCommand())
         {
-            c.CommandText = "SELECT status, COUNT(*) FROM asset_meta GROUP BY status";
+            c.CommandText = """
+                SELECT am.status, COUNT(*)
+                FROM asset_meta am
+                JOIN images i ON i.path = am.image_path
+                GROUP BY am.status
+                """;
             using var r = c.ExecuteReader();
             while (r.Read()) statusMap[r.GetInt32(0)] = r.GetInt64(1);
         }
@@ -166,14 +178,26 @@ public static class LoraAndStatsService
             }
         }
 
+        var dailyCounts = new Dictionary<string, long>(StringComparer.Ordinal);
+        string trendFrom = DateTime.Today.AddDays(-13).ToString("yyyy-MM-dd");
         using (var c = conn.CreateCommand())
         {
-            c.CommandText = "SELECT substr(date, 1, 10) AS d, COUNT(*) FROM images WHERE date IS NOT NULL AND length(date)>=10 GROUP BY d ORDER BY d DESC LIMIT 14";
+            // 最近 14 个自然日由 C# 补齐零值，避免只有出图日期时趋势横轴间隔不连续。
+            c.CommandText = """
+                SELECT substr(date, 1, 10) AS d, COUNT(*)
+                FROM images
+                WHERE date IS NOT NULL AND length(date) >= 10 AND substr(date, 1, 10) >= @from
+                GROUP BY d
+                """;
+            c.Parameters.AddWithValue("@from", trendFrom);
             using var r = c.ExecuteReader();
-            while (r.Read()) daily.Add(new { date = r.GetString(0), count = r.GetInt64(1) });
+            while (r.Read()) dailyCounts[r.GetString(0)] = r.GetInt64(1);
         }
-        var dailyList = daily.Cast<object>().ToList();
-        daily.Reverse();
+        for (int i = 0; i < 14; i++)
+        {
+            string day = DateTime.Today.AddDays(-13 + i).ToString("yyyy-MM-dd");
+            daily.Add(new { date = day, count = dailyCounts.GetValueOrDefault(day, 0) });
+        }
 
         return new Dictionary<string, object?>
         {

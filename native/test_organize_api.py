@@ -213,6 +213,28 @@ def main():
             assert h.get("error"), "离线时应给出错误提示"
         print(f"[OK] 队列只读 online={q['online']}，模型健康检查 online={h['online']}")
 
+        # ---- 5.1 使用统计：最近 14 个自然日补零；移入回收站的历史 meta 不计入状态分布 ----
+        def pending_stat_count() -> int:
+            data = req("/api/analytics")[1]
+            daily = data.get("daily") or []
+            assert len(daily) == 14, f"日期趋势应补齐 14 天: {daily}"
+            dates = [x["date"] for x in daily]
+            assert dates == sorted(dates), f"日期趋势应升序: {dates}"
+            return next((int(x["count"]) for x in data.get("status_dist", []) if x.get("id") == 3), 0)
+
+        probe_path = var_a
+        base_pending = pending_stat_count()
+        req("/api/asset_meta", "POST", {"paths": [probe_path], "status": 3})
+        assert pending_stat_count() == base_pending + 1, "标记待精修后统计未增加"
+        req("/move_files", "POST", {"file_paths": [probe_path], "dest": RECYCLE_DIR, "create_dest_folder": True, "continue_on_error": True})
+        # 源文件移走后，通用清理只按仍存在的源路径推导回收站文件名；这里显式登记，避免遗留回收站数据影响后续 UI 用例。
+        recycle_expected.append(os.path.join(RECYCLE_DIR, os.path.basename(probe_path)))
+        deadline = time.time() + 5
+        while time.time() < deadline and pending_stat_count() != base_pending:
+            time.sleep(0.25)
+        assert pending_stat_count() == base_pending, "移入回收站后遗留 asset_meta 仍被统计"
+        print("[OK] 使用统计 14 天趋势与当前图库状态口径")
+
         # ---- 6. 批量细化护栏：空列表 / 超量 400，未上线时逐张失败但不崩 ----
         assert req("/api/refine/batch_queue", "POST", {"paths": [], "mode": "upscale"}, expect_ok=False)[0] == 400
         assert req("/api/refine/batch_queue", "POST", {"paths": [f"C:\\x{i}.png" for i in range(51)], "mode": "upscale"}, expect_ok=False)[0] == 400
