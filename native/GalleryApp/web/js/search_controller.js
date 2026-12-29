@@ -168,7 +168,55 @@ export function clearAllFilters() {
   state.folder = ''; state.collectionId = null; state.collectionName = ''; state.loraNameFilter = '';
   state.tagChips = []; state.statuses = []; state.ratings = [];
   state.dateFrom = ''; state.dateTo = ''; state.archHashFilter = ''; state.promptHashFilter = '';
+  state.smartAlbumId = null; state.smartAlbumName = '';
   elements.dateFrom.value = ''; elements.dateTo.value = ''; elements.minRes.value = '0';
+  renderTagValues(state.tagFilters, '');
+}
+
+// 智能相册：把当前筛选条件抽成可保存的快照，点开智能相册时把快照恢复回筛选状态并重新检索
+export function collectFilterSnapshot() {
+  const body = buildQueryBody(0);
+  delete body.offset; delete body.limit; delete body.folder_paths;
+  return {
+    query: body,
+    groupBy: state.groupBy || '',
+    collectionName: state.collectionName || '',
+  };
+}
+
+export function applyFilterSnapshot(snap) {
+  const q = (snap && snap.query) || {};
+  if (elements.q) elements.q.value = q.keyword || '';
+  state.folder = q.folder || '';
+  state.collectionId = q.collection_id ?? null;
+  state.collectionName = (snap && snap.collectionName) || '';
+  state.loraNameFilter = q.lora_name || '';
+  state.archHashFilter = q.arch_hash || '';
+  state.promptHashFilter = q.prompt_hash || '';
+  state.statuses = Array.isArray(q.statuses) ? q.statuses.map(Number).filter((n) => n >= 0 && n <= 3) : [];
+  state.ratings = Array.isArray(q.ratings) ? q.ratings.map(Number) : [];
+  state.favoriteOnly = Boolean(q.favorite_only);
+  setFavoriteOnly(state.favoriteOnly);
+  state.groupBy = (snap && snap.groupBy) || '';
+  if (elements.groupBySelect) elements.groupBySelect.value = state.groupBy;
+  if (elements.sortSelect && q.sort) elements.sortSelect.value = q.sort;
+  if (elements.dateFrom) elements.dateFrom.value = q.date_from || '';
+  if (elements.dateTo) elements.dateTo.value = q.date_to || '';
+  if (elements.minRes) elements.minRes.value = String(q.min_pixels || 0);
+  if (elements.scope) elements.scope.value = 'all';
+  state.tagChips = [];
+  const pushChip = (id, mode) => {
+    const tid = Number(id);
+    if (!tid) return;
+    const tag = (state.tagFilters || []).find((t) => t.id === tid);
+    state.tagChips.push({ id: tid, name: tag ? tag.name : `标签#${tid}`, type: tag ? tag.type : '', mode });
+  };
+  for (const id of q.and_tags || []) pushChip(id, 'and');
+  for (const id of q.not_tags || []) pushChip(id, 'not');
+  state.loraFilterId = '';
+  if (elements.tagType) elements.tagType.value = '';
+  if (elements.tagValue) elements.tagValue.value = '';
+  if (elements.loraType) elements.loraType.value = '';
   renderTagValues(state.tagFilters, '');
 }
 

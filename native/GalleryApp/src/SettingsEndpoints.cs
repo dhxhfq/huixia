@@ -10,8 +10,14 @@ namespace GalleryApp;
 /// </summary>
 public static class SettingsEndpoints
 {
-    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db)
+    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db, SyncService sync)
     {
+        routes["GET /api/sync/status"] = async ctx => await WriteJsonAsync(ctx, new
+        {
+            version = sync.Version,
+            last_sync_ms = sync.LastSyncMs,
+        });
+
         routes["GET /api/version"] = async ctx => await WriteJsonAsync(ctx, new
         {
             name = "绘匣",

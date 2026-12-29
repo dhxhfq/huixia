@@ -5,8 +5,14 @@ public sealed class SyncService
     private readonly GalleryDb _db;
     private readonly object _gate = new();
     private bool _initialCleanupDone;
+    private long _version;
+    private long _lastSyncMs;
 
     public SyncService(GalleryDb db) { _db = db; }
+
+    /// <summary>图库内容版本号：每次扫描新增/更新/移除了图片都会递增，供前端轻量探测自动刷新。</summary>
+    public long Version => Interlocked.Read(ref _version);
+    public long LastSyncMs => Interlocked.Read(ref _lastSyncMs);
 
     public void Sync()
     {
@@ -115,6 +121,9 @@ public sealed class SyncService
             }
 
             BackfillMissingMeta();
+            if (added > 0 || stillStale.Count > 0)
+                Interlocked.Increment(ref _version);
+            Interlocked.Exchange(ref _lastSyncMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             if (!_initialCleanupDone || added > 0 || stillStale.Count > 0)
             {
                 int removedThumbs = ThumbnailService.CleanupOrphans(current.Keys);

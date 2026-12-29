@@ -1,8 +1,8 @@
-import { h, clear } from './dom.js';
+import { h, clear, infoTip } from './dom.js';
 import { showToast } from './view.js';
 
-/** 自定义内容弹层（用于设置页、快捷键说明等），复用应用内弹层样式与遮罩。 */
-export function openCustomModal(title, buildBody, closeLabel = '关闭', wide = false) {
+/** 自定义内容弹层（用于设置页、快捷键说明等），复用应用内弹层样式与遮罩。tipText：标题旁的 ? 提示标内容。 */
+export function openCustomModal(title, buildBody, closeLabel = '关闭', wide = false, tipText = '') {
   const modal = document.getElementById('shortcutsModal');
   modal?.querySelector('.modal-box')?.classList.toggle('wide-modal', Boolean(wide));
   const titleEl = modal?.querySelector('h3');
@@ -10,6 +10,7 @@ export function openCustomModal(title, buildBody, closeLabel = '关闭', wide = 
   const closeBtn = document.getElementById('shortcutsCloseBtn');
   if (!modal || !bodyEl || !closeBtn) return;
   titleEl.textContent = title;
+  if (tipText) titleEl.appendChild(infoTip(tipText));
   clear(bodyEl);
   buildBody(bodyEl);
   modal.hidden = false;
@@ -29,7 +30,7 @@ export function closeFormModal(result = null) {
  * fields: [{ name, label, type: 'text'|'textarea'|'number'|'select', value, options: [{value,label}], placeholder, rows }]
  * 返回 Promise<values | null>；空字符串字段也会返回。opts.validate(values) 返回错误字符串则阻止关闭并提示。
  */
-export function showFormModal({ title, fields = [], okLabel = '保存', extraNote = '', validate = null }) {
+export function showFormModal({ title, fields = [], okLabel = '保存', extraNote = '', tip = '', validate = null }) {
   const modal = document.getElementById('formModal');
   const titleEl = document.getElementById('formModalTitle');
   const bodyEl = document.getElementById('formModalBody');
@@ -40,6 +41,7 @@ export function showFormModal({ title, fields = [], okLabel = '保存', extraNot
   if (activeClose) closeFormModal(null);
   clear(bodyEl);
   titleEl.textContent = title || '编辑';
+  if (tip) titleEl.appendChild(infoTip(tip));
   okBtn.textContent = okLabel || '保存';
   if (extraNote) bodyEl.appendChild(h('p', { class: 'modal-note', text: extraNote }));
 

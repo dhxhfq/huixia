@@ -16,6 +16,8 @@ public sealed class LocalServer
     private readonly Dictionary<string, Func<HttpListenerContext, Task>> _routes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ComfyClient _comfyClient = new();
     private readonly RefineJobTracker _refineTracker;
+    private readonly DirectoryWatcherService _watcher;
+    private readonly DuplicateService _duplicates;
     private HttpListener? _listener;
     private CancellationTokenSource _cts = new();
     private int _port;
@@ -27,14 +29,17 @@ public sealed class LocalServer
         _db = db;
         _sync = sync;
         _refineTracker = new RefineJobTracker(db);
+        _watcher = new DirectoryWatcherService(db, sync);
+        _duplicates = new DuplicateService(db);
         ImageEndpoints.Register(_routes, _db, _sync);
-        LibraryEndpoints.Register(_routes, _db, _sync);
-        SettingsEndpoints.Register(_routes, _db);
+        LibraryEndpoints.Register(_routes, _db, _sync, _watcher);
+        SettingsEndpoints.Register(_routes, _db, _sync);
         LoraAndStatsEndpoints.Register(_routes, _db, _sync);
         RecipeEndpoints.Register(_routes, _db);
         WorkflowExportEndpoints.Register(_routes, _db);
         ComfyEndpoints.Register(_routes, _db);
         RefineEndpoints.Register(_routes, _db, _refineTracker, _comfyClient);
+        OrganizeEndpoints.Register(_routes, _db, _comfyClient, _duplicates);
     }
 
     public int Start()
@@ -48,12 +53,14 @@ public sealed class LocalServer
         _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
         _listener.Start();
         _refineTracker.Start();
+        _watcher.Start();
         _ = Task.Run(AcceptLoopAsync);
         return _port;
     }
 
     public void Stop()
     {
+        _watcher.Dispose();
         _refineTracker.Stop();
         try { _cts.Cancel(); } catch { }
         try { _listener?.Stop(); _listener?.Close(); } catch { }

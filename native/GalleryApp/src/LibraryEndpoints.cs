@@ -10,7 +10,7 @@ namespace GalleryApp;
 /// </summary>
 public static class LibraryEndpoints
 {
-    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db, SyncService sync)
+    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db, SyncService sync, DirectoryWatcherService? watcher = null)
     {
         routes["POST /api/search"] = async ctx =>
         {
@@ -231,6 +231,7 @@ public static class LibraryEndpoints
                 }
                 else throw new ArgumentException("op 仅支持 add 或 remove");
                 db.UpdateBoundDirs(dirs);
+                watcher?.Refresh();
                 sync.Sync();
                 await WriteJsonAsync(ctx, new { ok = true, bound_dirs = db.GetBoundDirs() });
             }

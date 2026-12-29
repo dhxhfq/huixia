@@ -86,6 +86,7 @@ public sealed partial class GalleryDb
         using var conn = Open();
         int changes = 0;
         changes += ExecCount(conn, "DELETE FROM file_fingerprints WHERE image_path NOT IN (SELECT path FROM images)");
+        changes += ExecCount(conn, "DELETE FROM image_hashes WHERE image_path NOT IN (SELECT path FROM images)");
         changes += ExecCount(conn, "DELETE FROM asset_meta WHERE rating=0 AND status=0 AND comment=''");
         changes += ExecCount(conn, "DELETE FROM lora_meta WHERE alias='' AND trigger_words='' AND notes='' AND favorite=0 AND cover_path='' AND tags_text=''");
         return changes;

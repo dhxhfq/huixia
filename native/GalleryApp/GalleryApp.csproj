@@ -61,6 +61,7 @@
     <EmbeddedResource Include="web\js\workflow_ui.js" LogicalName="GalleryWeb.js.workflow_ui.js" />
     <EmbeddedResource Include="web\js\comfy_ui.js" LogicalName="GalleryWeb.js.comfy_ui.js" />
     <EmbeddedResource Include="web\js\refine_ui.js" LogicalName="GalleryWeb.js.refine_ui.js" />
+    <EmbeddedResource Include="web\js\duplicates.js" LogicalName="GalleryWeb.js.duplicates.js" />
   </ItemGroup>
 
 </Project>

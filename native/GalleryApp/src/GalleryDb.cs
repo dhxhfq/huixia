@@ -185,6 +185,32 @@ public sealed partial class GalleryDb : IDisposable
               created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_lineage_parent ON image_lineage(parent_path);
+
+            CREATE TABLE IF NOT EXISTS image_hashes(
+              image_path TEXT PRIMARY KEY COLLATE NOCASE,
+              size INTEGER NOT NULL DEFAULT 0,
+              mtime INTEGER NOT NULL DEFAULT 0,
+              dhash TEXT NOT NULL DEFAULT '',
+              ahash TEXT NOT NULL DEFAULT '',
+              computed_at INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS refine_presets(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+              mode TEXT NOT NULL,
+              params_json TEXT NOT NULL DEFAULT '{}',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS smart_albums(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+              query_json TEXT NOT NULL DEFAULT '{}',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
             """);
     }
 

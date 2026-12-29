@@ -1,5 +1,5 @@
-import { getAnalytics } from './api.js';
-import { h, clear } from './dom.js';
+import { getAnalytics, getModelHealth } from './api.js';
+import { h, clear, infoTip } from './dom.js';
 import { elements, showToast } from './view.js';
 import { state } from './state.js';
 
@@ -47,6 +47,56 @@ function renderAnalytics(host, a) {
   cols.appendChild(barCard('工作流状态分布', a.status_dist || [], null, 'label'));
   cols.appendChild(barCard('近期出图日期分布（按文件修改日）', [...(a.daily || [])].reverse(), null, 'date', true));
   host.appendChild(cols);
+  host.appendChild(buildHealthCard());
+}
+
+function buildHealthCard() {
+  const card = h('div', { class: 'bar-card', style: 'margin-top:14px;' },
+    h('div', { style: 'display:flex;align-items:center;gap:6px;' },
+      h('h3', { style: 'margin:0;', text: '模型 / LoRA 健康检查（对照当前 ComfyUI）' }),
+      infoTip('检查图库里用到的模型与 LoRA 在当前 ComfyUI 中是否都存在，列出缺失项和对应图片数；只提示，不自动下载、不改 ComfyUI 配置。')));
+  const out = h('div');
+  const btn = h('button', { class: 'button button-primary', style: 'margin-top:8px;', text: '开始检查' });
+  card.appendChild(h('div', { style: 'margin-bottom:8px;' }, btn));
+  card.appendChild(out);
+
+  const run = async () => {
+    btn.disabled = true; btn.textContent = '正在检查…';
+    clear(out);
+    try {
+      const r = await getModelHealth();
+      if (!r.online) { out.appendChild(h('div', { class: 'module-card-meta', text: '无法检查：' + (r.error || 'ComfyUI 未连接') })); return; }
+      const missingModels = (r.models || []).filter((x) => x.missing);
+      const missingLoras = (r.loras || []).filter((x) => x.missing);
+      const totalMissing = missingModels.length + missingLoras.length;
+      out.appendChild(h('div', { style: 'margin-bottom:6px;' },
+        h('span', { class: `badge ${totalMissing ? 'warn' : 'ok'}`, text: totalMissing ? `发现 ${totalMissing} 项缺失` : '全部可用' }),
+        h('span', { class: 'module-card-meta', style: 'margin-left:8px;', text: `图库引用模型 ${(r.models || []).length} 个 / LoRA ${(r.loras || []).length} 个 · 当前 ComfyUI 可用模型 ${r.available_models ?? 0} 个 / LoRA ${r.available_loras ?? 0} 个 · ${r.origin || ''}` })));
+      if (!totalMissing) { out.appendChild(h('div', { class: 'module-card-meta', text: '图库中引用的模型与 LoRA 在当前 ComfyUI 中都能找到。' })); return; }
+      const renderList = (title, items, onClick) => {
+        if (!items.length) return;
+        out.appendChild(h('div', { class: 'module-card-meta', style: 'margin:6px 0 2px;font-weight:600;', text: title }));
+        for (const it of items.slice(0, 60)) {
+          out.appendChild(h('div', {
+            class: 'bar-row', style: 'cursor:pointer;', title: '点击查看使用该模型的图片',
+            on: { click: () => onClick(it.name) },
+          },
+            h('span', { class: 'badge warn', text: '缺失' }),
+            h('div', { class: 'bar-label', style: 'margin-left:6px;', text: it.name }),
+            h('span', { text: `${it.count} 张` })));
+        }
+      };
+      renderList('缺失的模型（点击筛选使用图片）', missingModels, (n) => hooks.onFilterTag('Model', n));
+      renderList('缺失的 LoRA（点击筛选使用图片）', missingLoras, (n) => hooks.onFilterLora(n));
+      out.appendChild(h('div', { class: 'module-card-meta', style: 'margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;' },
+        h('span', { text: '可按上方缺失项补文件或核对文件名' }),
+        infoTip('处理建议：把缺失文件补到 ComfyUI 对应模型/LoRA 目录，或确认文件名与元数据记录一致；绘匣不会自动下载或改动你的文件。')));
+    } catch (e) {
+      out.appendChild(h('div', { class: 'module-card-meta', text: '检查失败：' + e.message }));
+    } finally { btn.disabled = false; btn.textContent = '重新检查'; }
+  };
+  btn.addEventListener('click', () => void run());
+  return card;
 }
 
 function statCard(value, label) {

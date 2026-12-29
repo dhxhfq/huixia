@@ -78,6 +78,69 @@ function parseParams(r) {
   try { const o = JSON.parse(r.params_json || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
 }
 
+// 配方变量占位符：提示词里写 {{主题}} / {{风格}}，出图前弹出填写框替换，不改动原配方
+function extractRecipeVars(r) {
+  const vars = [];
+  const seen = new Set();
+  const rx = /\{\{\s*([^{}]+?)\s*\}\}/g;
+  for (const src of [r.positive || '', r.negative || '']) {
+    let m;
+    while ((m = rx.exec(src))) {
+      const name = m[1].trim();
+      if (name && !seen.has(name)) { seen.add(name); vars.push(name); }
+    }
+  }
+  return vars;
+}
+
+function renderRecipeText(text, values) {
+  return String(text || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (full, name) => {
+    const key = String(name).trim();
+    const v = values[key];
+    return v !== undefined && String(v).trim() !== '' ? String(v).trim() : full;
+  });
+}
+
+function openRecipeVarsModal(r, vars) {
+  openCustomModal(`填充配方变量 — ${r.title}`, (box) => {
+    const inputs = {};
+    for (const v of vars) {
+      const inp = h('input', { type: 'text', value: '', placeholder: `{{${v}}} 填入内容` });
+      inputs[v] = inp;
+      box.appendChild(h('label', { class: 'form-field' },
+        h('span', { class: 'form-label', text: `{{${v}}}` }), inp));
+    }
+    const preview = h('textarea', { class: 'comfy-input refine-textarea', rows: 5, readonly: true, style: 'margin-top:8px;' });
+    const negPreview = h('textarea', { class: 'comfy-input refine-textarea', rows: 2, readonly: true, style: 'margin-top:6px;' });
+    const update = () => {
+      const vals = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
+      const pos = renderRecipeText(r.positive || '', vals);
+      const neg = renderRecipeText(r.negative || '', vals);
+      preview.value = pos;
+      negPreview.value = neg;
+      return { pos, neg, vals };
+    };
+    for (const inp of Object.values(inputs)) inp.addEventListener('input', update);
+    box.appendChild(h('div', { class: 'form-label', text: '填充后的正向提示词' }));
+    box.appendChild(preview);
+    if (r.negative) { box.appendChild(h('div', { class: 'form-label', text: '填充后的负向提示词' })); box.appendChild(negPreview); }
+    box.appendChild(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;' },
+      h('button', { class: 'button', text: '复制填充后的正向', on: { click: () => { const { pos } = update(); void copyText(pos, '正向提示词'); } } }),
+      h('button', { class: 'button', text: '复制正+负', on: { click: () => { const { pos, neg } = update(); void copyText(neg ? `${pos}\n\nNegative prompt: ${neg}` : pos, '填充后的提示词'); } } }),
+      h('button', {
+        class: 'button button-primary', text: '用填充结果复刻出图',
+        on: { click: () => {
+          const { pos, neg } = update();
+          const overridden = { ...r, positive: pos, negative: neg, params_json: JSON.stringify({ ...parseParams(r), raw_prompt: undefined }) };
+          const modal = document.getElementById('shortcutsModal'); if (modal) modal.hidden = true;
+          if (uiHooks.openComfyDialog) void uiHooks.openComfyDialog({ recipe: overridden });
+          else void copyText(pos, '正向提示词');
+        } },
+      })));
+    update();
+  }, '关闭', true, '把提示词里的 {{变量}} 替换成这次想用的内容；留空的变量保持原样。原配方不会被修改。');
+}
+
 function buildRecipeCard(r) {
   const params = parseParams(r);
   const loras = parseLoras(r);
@@ -111,6 +174,11 @@ function buildRecipeCard(r) {
 
   const actions = h('div', { class: 'module-card-actions' });
   actions.appendChild(h('button', { class: 'button', text: '复制提示词', on: { click: () => void copyText(r.positive || '', '正向提示词') } }));
+  const vars = extractRecipeVars(r);
+  if (vars.length) {
+    actions.appendChild(h('button', { class: 'button', text: `填充变量（${vars.length}）`, title: `配方里含 {{变量}} 占位符：${vars.join('、')}`, on: { click: () => openRecipeVarsModal(r, vars) } }));
+  }
+  actions.appendChild(h('button', { class: 'button', text: '复制 JSON', title: '复制这条配方的 JSON，可粘贴保存后通过「导入 JSON」导入', on: { click: () => void copyText(JSON.stringify({ recipes: [r] }, null, 2), '配方 JSON') } }));
   actions.appendChild(h('button', { class: 'button', text: '编辑', on: { click: () => void editRecipeFlow(r) } }));
   actions.appendChild(h('button', {
     class: 'button button-primary', text: '复刻出图', title: '带入预检面板，确认后发送到 ComfyUI',
@@ -157,7 +225,7 @@ export async function editRecipeFlow(r) {
   const title = r ? r.title : '未命名配方';
   const vals = await showFormModal({
     title: isNew ? '新建配方' : `编辑配方：${r.title}`,
-    extraNote: '提示词支持逗号分隔的英文标签或中文描述；保存后参数快照用于复刻出图或手工粘贴。',
+    tip: '提示词支持逗号分隔的英文标签或中文描述，也可以写 {{主题}}、{{风格}} 这类变量占位符，出图前在「填充变量」里替换；保存后参数快照用于复刻出图或手工粘贴。',
     fields: [
       { name: 'title', label: '配方名称', value: title },
       { name: 'positive', label: '正向提示词', type: 'textarea', rows: 4, value: r ? r.positive : '' },

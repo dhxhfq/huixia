@@ -67,6 +67,53 @@ public static class RefineEndpoints
             await SubmitAsync(ctx, db, client, tracker, path, mode, paramsEl);
         };
 
+        // 批量细化流水线：逐张走同一套「建图 → 预检 → 入队」服务端护栏，预检不过的绝不请求 /prompt；单张失败不阻断其余图片。
+        routes["POST /api/refine/batch_queue"] = async ctx =>
+        {
+            using var doc = await ReadJsonAsync(ctx);
+            JsonElement root = doc.RootElement;
+            var paths = GetStrList(root, "paths");
+            string mode = GetStr(root, "mode", "");
+            JsonElement paramsEl = root.TryGetProperty("params", out var pel) ? pel : default;
+            if (paths.Count == 0) { await WriteTextAsync(ctx, "请至少选择 1 张图片", 400); return; }
+            if (paths.Count > 50) { await WriteTextAsync(ctx, "单次批量细化最多 50 张，请分批提交", 400); return; }
+            var items = new List<object>();
+            int queued = 0;
+            foreach (string raw in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string name = "";
+                try { name = Path.GetFileName(raw.Trim()); } catch { }
+                SubmitOutcome outcome;
+                try { outcome = await SubmitCoreAsync(db, client, tracker, raw, mode, paramsEl, kickTracker: false); }
+                catch (Exception ex) { outcome = new SubmitOutcome(500, false, null, "提交异常：" + ex.Message); }
+                if (outcome.HttpStatus == 200 && outcome.IsJson && outcome.Payload != null)
+                {
+                    queued++;
+                    var dict = new Dictionary<string, object?> { ["path"] = raw, ["name"] = name, ["ok"] = true, ["error"] = "" };
+                    try
+                    {
+                        using var pd = JsonDocument.Parse(JsonSerializer.Serialize(outcome.Payload, JsonOpts));
+                        dict["job_id"] = GetLong(pd.RootElement, "job_id");
+                        dict["prompt_id"] = GetStr(pd.RootElement, "prompt_id");
+                    }
+                    catch { }
+                    items.Add(dict);
+                }
+                else
+                {
+                    string err = outcome.Text;
+                    if (string.IsNullOrWhiteSpace(err) && outcome.Payload != null)
+                    {
+                        try { err = JsonSerializer.Serialize(outcome.Payload, JsonOpts); } catch { }
+                    }
+                    items.Add(new Dictionary<string, object?> { ["path"] = raw, ["name"] = name, ["ok"] = false, ["error"] = string.IsNullOrWhiteSpace(err) ? "提交失败" : err });
+                }
+            }
+            if (queued > 0) tracker.Kick();
+            AppPaths.Log($"Refine batch: total={items.Count}, queued={queued}, failed={items.Count - queued}, mode={mode}");
+            await WriteJsonAsync(ctx, new { ok = true, total = items.Count, queued, failed = items.Count - queued, items });
+        };
+
         routes["GET /api/refine/jobs"] = async ctx =>
         {
             int limit = Math.Clamp(QueryInt(ctx, "limit", 30), 1, 200);
@@ -185,17 +232,25 @@ public static class RefineEndpoints
         };
     }
 
+    private sealed record SubmitOutcome(int HttpStatus, bool IsJson, object? Payload, string Text);
+
     private static async Task SubmitAsync(HttpListenerContext ctx, GalleryDb db, ComfyClient client, RefineJobTracker tracker, string path, string mode, JsonElement paramsEl)
+    {
+        var outcome = await SubmitCoreAsync(db, client, tracker, path, mode, paramsEl, kickTracker: true);
+        if (outcome.IsJson && outcome.Payload != null) await WriteJsonAsync(ctx, outcome.Payload, outcome.HttpStatus);
+        else await WriteTextAsync(ctx, outcome.Text, outcome.HttpStatus);
+    }
+
+    private static async Task<SubmitOutcome> SubmitCoreAsync(GalleryDb db, ComfyClient client, RefineJobTracker tracker, string path, string mode, JsonElement paramsEl, bool kickTracker)
     {
         string origin = ComfyClient.GetOrigin(db);
         var build = await RefineService.BuildAsync(db, client, path, mode, paramsEl, uploadNow: true);
-        if (build.Error.Length > 0) { await WriteTextAsync(ctx, build.Error, build.Status); return; }
+        if (build.Error.Length > 0) return new SubmitOutcome(build.Status, false, null, build.Error);
         if (build.Report is not { Ok: true })
         {
             var issues = build.Report?.Issues ?? new List<string>();
             AppPaths.Log("Refine preflight rejected queue submission: " + string.Join("; ", issues));
-            await WriteJsonAsync(ctx, new { error = "预检未通过，已拒绝发送（未向 ComfyUI 提交任何任务）", issues }, 400);
-            return;
+            return new SubmitOutcome(400, true, new { error = "预检未通过，已拒绝发送（未向 ComfyUI 提交任何任务）", issues }, "");
         }
 
         string paramsJson = JsonSerializer.Serialize(build.Resolved.ToDict(), JsonOpts);
@@ -206,8 +261,7 @@ public static class RefineEndpoints
         if (!sent.Ok)
         {
             db.UpdateRefineJobStatus(jobId, "failed", error: sent.Error, finished: true);
-            await WriteTextAsync(ctx, sent.Error, 502);
-            return;
+            return new SubmitOutcome(502, false, null, sent.Error);
         }
         string promptId = "";
         long number = 0;
@@ -221,13 +275,12 @@ public static class RefineEndpoints
         if (promptId.Length == 0)
         {
             db.UpdateRefineJobStatus(jobId, "failed", error: "ComfyUI /prompt 未返回 prompt_id", finished: true);
-            await WriteTextAsync(ctx, "ComfyUI /prompt 未返回 prompt_id，任务未入队", 502);
-            return;
+            return new SubmitOutcome(502, false, null, "ComfyUI /prompt 未返回 prompt_id，任务未入队");
         }
         db.SetRefineJobPrompt(jobId, promptId);
-        tracker.Kick();
+        if (kickTracker) tracker.Kick();
         AppPaths.Log($"Refine job {jobId} queued: prompt_id={promptId}, mode={build.Resolved.Mode}");
-        await WriteJsonAsync(ctx, new
+        return new SubmitOutcome(200, true, new
         {
             ok = true,
             job_id = jobId,
@@ -242,7 +295,7 @@ public static class RefineEndpoints
             @params = build.Resolved.ToDict(),
             params_summary = BuildSummary(build.Resolved.Mode, build.Resolved),
             warnings = build.Warnings.Concat(build.Report.Warnings).ToList(),
-        });
+        }, "");
     }
 
     private static bool IsTerminal(string status) => status is "success" or "failed" or "cancelled" or "interrupted";

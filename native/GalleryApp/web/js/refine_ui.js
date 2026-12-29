@@ -1,10 +1,10 @@
 import {
-  API_BASE, ackRefineJobs, cancelRefineJob, getRefineJobs, getRefineLineage, getRefineOptions,
-  prepareRefine, queueRefine, retryRefineJob,
+  API_BASE, ackRefineJobs, batchQueueRefine, cancelRefineJob, deleteRefinePreset, getRefineJobs, getRefineLineage,
+  getRefineOptions, getRefinePresets, getRefineQueueDetail, prepareRefine, queueRefine, retryRefineJob, saveRefinePreset,
 } from './api.js';
-import { h, clear } from './dom.js';
+import { h, clear, infoTip, setTip } from './dom.js';
 import { askConfirm, elements, showToast } from './view.js';
-import { openCustomModal } from './modal.js';
+import { openCustomModal, showFormModal } from './modal.js';
 import { state, uiHooks } from './state.js';
 
 const STATUS_LABELS = { queued: '排队中', running: '运行中', success: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' };
@@ -27,6 +27,7 @@ export function initRefineModule(nextHooks) {
     if (state.mode === 'recycle') { showToast('回收站内的图片不支持细化，请先恢复后再操作'); return; }
     void openRefineDialog({ path: f.fullpath });
   });
+  elements.batchRefineBtn?.addEventListener('click', () => { void openBatchRefineDialog(); });
   setInterval(() => { if (!document.visibilityState || document.visibilityState === 'visible') void pollJobs(); }, 3000);
   setTimeout(() => void pollJobs(), 800);
 }
@@ -77,6 +78,7 @@ async function pollJobs() {
     const unnotified = (data.jobs || []).filter((j) => !j.notified && TERMINAL.has(j.status));
     if (unnotified.length) {
       notifyJobDone(unnotified[0]);
+      if (unnotified.some((j) => j.status === 'success') && typeof hooks.onRefineDone === 'function') hooks.onRefineDone(unnotified.find((j) => j.status === 'success'));
       try { await ackRefineJobs(unnotified.map((j) => j.id)); } catch { /* 下次轮询重试 */ }
       data.unnotified_count = 0;
     }
@@ -136,11 +138,12 @@ async function locateResult(job) {
 // ---------------------------------------------------------------------------
 function openRefineTasksDialog() {
   openCustomModal('细化任务', (box) => {
-    const head = h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;' },
-      h('span', { class: 'modal-note', style: 'margin:0;flex:1;', text: '任务由绘匣后台跟踪（约 2.5 秒刷新）：结果图会自动回流图库并记录血缘，可直接查看或与原图对比。' }),
+    const head = h('div', { style: 'display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px;' },
       h('button', { class: 'button', text: '刷新', on: { click: () => void refresh() } }));
+    const queueHost = h('div', { id: 'refineQueueHost' });
     const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
     box.appendChild(head);
+    box.appendChild(queueHost);
     box.appendChild(listBox);
 
     let timer = null;
@@ -160,15 +163,18 @@ function openRefineTasksDialog() {
         }
       } finally { busy = false; }
     }
-    timer = setInterval(() => void refresh(), 2500);
+    void refreshQueuePanel(queueHost);
+    timer = setInterval(() => { void refresh(); void refreshQueuePanel(queueHost); }, 2500);
     void refresh();
-  }, '关闭', true);
+  }, '关闭', true, '任务由绘匣后台跟踪（约 2.5 秒刷新）：结果图会自动回流图库并记录血缘，可直接查看或与原图对比。');
 }
 
 function renderJobs(box, jobs, onChanged) {
   clear(box);
   if (!jobs.length) {
-    box.appendChild(h('div', { class: 'module-card-meta', text: '还没有细化任务。在灯箱打开一张图片，点「细化 / 放大」即可发起。' }));
+    box.appendChild(h('div', { class: 'module-card-meta', style: 'display:flex;align-items:center;gap:6px;' },
+      h('span', { text: '暂无细化任务' }),
+      infoTip('在灯箱打开一张图片，点「细化 / 放大」即可发起。')));
     return;
   }
   for (const job of jobs) box.appendChild(buildJobCard(job, onChanged));
@@ -240,7 +246,16 @@ function buildJobCard(job, onChanged) {
         on: {
           click: () => {
             closeShortcutsModal();
-            uiHooks.openCompare([{ fullpath: job.source_path, name: job.source_name }, { fullpath: outputs[0].local_path, name: outputs[0].name }]);
+            uiHooks.openCompare([{ fullpath: job.source_path, name: job.source_name }, { fullpath: outputs[0].local_path, name: outputs[0].name }], { mode: 'slider' });
+          },
+        },
+      }));
+      actions.appendChild(h('button', {
+        class: 'button', text: '像素差分',
+        on: {
+          click: () => {
+            closeShortcutsModal();
+            uiHooks.openCompare([{ fullpath: job.source_path, name: job.source_name }, { fullpath: outputs[0].local_path, name: outputs[0].name }], { mode: 'diff' });
           },
         },
       }));
@@ -248,6 +263,43 @@ function buildJobCard(job, onChanged) {
   }
   if (actions.childElementCount) card.appendChild(actions);
   return card;
+}
+
+// ---------------------------------------------------------------------------
+// ComfyUI 实时队列面板（只读）：显示正在跑 / 排队中任务，标出哪些属于绘匣
+// ---------------------------------------------------------------------------
+async function refreshQueuePanel(host) {
+  if (!host || !host.isConnected) return;
+  let data = null;
+  try { data = await getRefineQueueDetail(); } catch (e) { data = { online: false, error: errText(e), running: [], pending: [] }; }
+  if (!host.isConnected) return;
+  clear(host);
+  const panel = h('div', { class: 'refine-queue-panel', id: 'refineQueuePanel' });
+  if (!data.online) {
+    panel.appendChild(h('div', { class: 'refine-queue-head' }, h('span', { class: 'badge warn', text: 'ComfyUI 未连接' }), h('span', { class: 'module-card-meta', text: data.error || '' })));
+    host.appendChild(panel);
+    return;
+  }
+  panel.appendChild(h('div', { class: 'refine-queue-head' },
+    h('span', { class: 'badge ok', text: 'ComfyUI 实时队列（只读）' }),
+    h('span', { text: `运行中 ${data.running_count ?? 0} · 等待 ${data.pending_count ?? 0}` }),
+    h('span', { class: 'module-card-meta', text: `${data.origin || ''}${data.version ? ' v' + data.version : ''}${typeof data.ram_free_gb === 'number' ? ` · 可用内存 ${data.ram_free_gb} GB` : ''}` })));
+  const describe = (item, stateText) => {
+    const ours = Boolean(item.is_our_job);
+    const label = ours
+      ? `${stateText} · 绘匣任务 #${item.job_id}（${item.job_mode_label}）· ${item.job_source_name}`
+      : `${stateText} · 外部任务（非绘匣提交）· ${item.node_count || 0} 个节点`;
+    return h('div', { class: `refine-queue-item${ours ? ' ours' : ''}` },
+      h('span', { text: `#${item.number ?? '?'}` }),
+      h('span', { text: label }),
+      h('span', { class: 'module-card-meta', text: item.prompt_id ? item.prompt_id.slice(0, 8) : '' }));
+  };
+  let shown = 0;
+  for (const it of data.running || []) { panel.appendChild(describe(it, '运行中')); shown++; }
+  for (const it of data.pending || []) { if (shown >= 8) break; panel.appendChild(describe(it, '排队中')); shown++; }
+  if ((data.pending || []).length > 8) panel.appendChild(h('div', { class: 'module-card-meta', text: `… 队列还有 ${data.pending.length - 8} 个等待任务` }));
+  if (!shown) panel.appendChild(h('div', { class: 'module-card-meta', text: '队列当前空闲。' }));
+  host.appendChild(panel);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,14 +311,86 @@ async function openRefineDialog(payload) {
   const fileName = String(path).split(/[\\/]/).pop();
   let opts = null;
   let loadError = '';
+  let presets = [];
   try { opts = await getRefineOptions(path); } catch (e) { loadError = errText(e); }
+  if (opts) { try { presets = (await getRefinePresets()).presets || []; } catch { /* 预设读取失败不阻塞 */ } }
   openCustomModal(`ComfyUI 细化 — ${fileName}`, (box) => {
     if (!opts) {
       box.appendChild(h('p', { class: 'modal-note', text: '无法读取细化选项：' + (loadError || '未知错误') }));
       return;
     }
-    buildRefineDialog(box, opts, path);
+    buildRefineDialog(box, opts, path, presets);
   }, '关闭', true);
+}
+
+// ---------------------------------------------------------------------------
+// 批量细化流水线弹窗：选模式 / 预设 → 逐张服务端预检 → 通过的入队
+// ---------------------------------------------------------------------------
+async function openBatchRefineDialog() {
+  const files = state.files.filter((f) => state.selectedPaths.has(f.fullpath));
+  if (!files.length) { showToast('请先勾选要细化/放大的图片（可先点「进入批量」或 Ctrl 多选）'); return; }
+  if (files.length > 50) { showToast('单次批量细化最多 50 张，请分批提交'); return; }
+  let presets = [];
+  try { presets = (await getRefinePresets()).presets || []; } catch { /* 忽略 */ }
+  openCustomModal(`批量细化 — 已选 ${files.length} 张`, (box) => {
+    const modeSel = h('select', { class: 'comfy-input' },
+      h('option', { value: 'img2img', text: '轻量重绘（img2img）' }),
+      h('option', { value: 'upscale', text: '模型放大（upscale）' }));
+    const presetSel = h('select', { class: 'comfy-input' });
+    const buildPresetOptions = () => {
+      clear(presetSel);
+      presetSel.appendChild(h('option', { value: '', text: '不使用预设（每张图按各自元数据与默认参数）' }));
+      for (const p of presets) presetSel.appendChild(h('option', { value: String(p.id), text: `[${MODE_LABELS[p.mode] || p.mode}] ${p.name}` }));
+    };
+    buildPresetOptions();
+    presetSel.addEventListener('change', () => {
+      const p = presets.find((x) => String(x.id) === presetSel.value);
+      if (p) modeSel.value = p.mode;
+    });
+    const presetTip = infoTip('');
+    const updateInfo = () => {
+      const p = presets.find((x) => String(x.id) === presetSel.value);
+      setTip(presetTip, p ? `将套用预设「${p.name}」（${MODE_LABELS[p.mode] || p.mode}）的参数；批量里每张图共用这套参数。` : '未选预设：每张图使用自身元数据解析出的默认参数（重绘会带入各自的提示词与 LoRA）。');
+    };
+    presetSel.addEventListener('change', updateInfo);
+    updateInfo();
+    box.appendChild(h('div', { class: 'refine-preset-row' }, h('span', { text: '模式：' }), modeSel));
+    box.appendChild(h('div', { class: 'refine-preset-row' }, h('span', { text: '参数预设：' }), presetSel, presetTip));
+    const resultHost = h('div', { class: 'batch-refine-result' });
+    const startBtn = h('button', { class: 'button button-primary', text: `开始预检并提交 ${files.length} 张`, on: { click: () => void run() } });
+    box.appendChild(h('div', { style: 'display:flex;gap:8px;margin:10px 0 4px;flex-wrap:wrap;' }, startBtn,
+      h('button', { class: 'button', text: '查看任务列表', on: { click: () => { closeShortcutsModal(); openRefineTasksDialog(); } } })));
+    box.appendChild(resultHost);
+
+    async function run() {
+      const mode = modeSel.value;
+      const preset = presets.find((x) => String(x.id) === presetSel.value);
+      if (preset && preset.mode !== mode) { showToast('所选预设与当前模式不一致，请重新选择预设'); return; }
+      let params = {};
+      if (preset) { try { params = JSON.parse(preset.params_json || '{}'); } catch { params = {}; } }
+      const ok = await askConfirm(
+        `即将对 ${files.length} 张图片逐张预检并提交「${MODE_LABELS[mode] || mode}」任务${preset ? `（预设：${preset.name}）` : ''}。\n\n只有预检通过的才会进入 ComfyUI 队列；不会修改源图。\n\n是否继续？`,
+        '批量细化确认', `开始提交（${files.length}）`);
+      if (!ok) return;
+      startBtn.disabled = true; startBtn.textContent = '正在逐张预检并提交…';
+      clear(resultHost);
+      try {
+        const res = await batchQueueRefine({ paths: files.map((f) => f.fullpath), mode, params });
+        startBtn.textContent = `已提交 ${res.queued}/${res.total}，失败 ${res.failed}`;
+        resultHost.appendChild(h('div', { class: 'module-card-meta', style: 'margin-bottom:4px;', text: `完成：入队 ${res.queued} 张，未通过/失败 ${res.failed} 张` }));
+        for (const it of res.items || []) {
+          resultHost.appendChild(h('div', { class: `batch-refine-row${it.ok ? '' : ' fail'}` },
+            h('span', { style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', text: it.name || it.path }),
+            h('span', { text: it.ok ? `已入队 · 任务 #${it.job_id}` : `未提交：${String(it.error || '失败').slice(0, 160)}` })));
+        }
+        if (res.queued > 0) showToast(`批量细化已入队 ${res.queued} 张，结果会自动回流图库`);
+        void pollJobs();
+      } catch (e) {
+        startBtn.disabled = false; startBtn.textContent = '重试提交';
+        resultHost.appendChild(h('div', { class: 'refine-job-error', text: '批量提交失败：' + errText(e) }));
+      }
+    }
+  }, '关闭', true, '按顺序逐张预检：预检不通过的图不会发送给 ComfyUI，并会列出原因；通过的直接入队，结果按现有流程自动回流图库并记录血缘。绝不改写源图。');
 }
 
 function computeTarget(w, h, scale, maxSide) {
@@ -279,13 +403,15 @@ function computeTarget(w, h, scale, maxSide) {
   return { w: r8(w * f), h: r8(h * f) };
 }
 
-function buildRefineDialog(box, opts, path) {
+function buildRefineDialog(box, opts, path, presets = []) {
   const m2i = opts.modes.img2img;
   const ups = opts.modes.upscale;
   let mode = m2i.available ? 'img2img' : (ups.available ? 'upscale' : 'img2img');
   let prepared = null;
   let prepareSeq = 0;
   let preparing = false;
+  let presetsCache = [...(presets || [])];
+  let applyPresetFn = () => {};
 
   // 顶部状态
   box.appendChild(h('div', { class: 'modal-note', style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' },
@@ -411,6 +537,31 @@ function buildRefineDialog(box, opts, path) {
       use_loras: useLoras.checked,
       loras: useLoras.checked ? loraRows.filter((r) => r.available && r.cb.checked).map((r) => ({ name: r.name, weight: toFloat(r.w.value, 1) })) : [],
     });
+    applyPresetFn = (p) => {
+      if (!p || typeof p !== 'object') return;
+      const hasOpt = (sel, v) => Array.from(sel.options).some((o) => o.value === v);
+      if (typeof p.checkpoint === 'string' && hasOpt(ckpt, p.checkpoint)) ckpt.value = p.checkpoint;
+      if (typeof p.positive === 'string') pos.value = p.positive;
+      if (typeof p.negative === 'string') neg.value = p.negative;
+      if (p.steps != null) steps.value = String(toInt(p.steps, 20));
+      if (p.cfg != null) cfg.value = String(toFloat(p.cfg, 7));
+      if (p.denoise != null) denoise.value = String(toFloat(p.denoise, 0.35));
+      if (typeof p.sampler_name === 'string' && hasOpt(sampler, p.sampler_name)) sampler.value = p.sampler_name;
+      if (typeof p.scheduler === 'string' && hasOpt(scheduler, p.scheduler)) scheduler.value = p.scheduler;
+      if (p.seed != null) seed.value = String(toInt(p.seed, 0));
+      if (p.random_seed !== undefined) { randomSeed.checked = Boolean(p.random_seed); syncSeed(); }
+      if (p.use_loras !== undefined) { useLoras.checked = Boolean(p.use_loras); syncLoras(); }
+      if (Array.isArray(p.loras) && p.loras.length) {
+        useLoras.checked = true; syncLoras();
+        for (const item of p.loras) {
+          const row = loraRows.find((r) => r.name === item.name);
+          if (row && row.available) { row.cb.checked = true; if (item.weight != null) row.w.value = String(toFloat(item.weight, 1)); }
+        }
+        syncLoras();
+      }
+      prepared = null;
+      renderPreview();
+    };
   }
 
   function renderUpscale() {
@@ -440,6 +591,17 @@ function buildRefineDialog(box, opts, path) {
       mode: 'upscale', upscale_model: model.value,
       scale: toFloat(scale.value, 2), max_side: toInt(maxSide.value, 1536), upscale_method: method.value,
     });
+    applyPresetFn = (p) => {
+      if (!p || typeof p !== 'object') return;
+      const hasOpt = (sel, v) => Array.from(sel.options).some((o) => o.value === v);
+      if (typeof p.upscale_model === 'string' && hasOpt(model, p.upscale_model)) model.value = p.upscale_model;
+      if (p.scale != null) scale.value = String(toFloat(p.scale, 2));
+      if (p.max_side != null) maxSide.value = String(toInt(p.max_side, 1536));
+      if (typeof p.upscale_method === 'string' && hasOpt(method, p.upscale_method)) method.value = p.upscale_method;
+      updateTarget();
+      prepared = null;
+      renderPreview();
+    };
   }
 
   function renderPreview() {
@@ -510,6 +672,64 @@ function buildRefineDialog(box, opts, path) {
       submitBtn.disabled = !(prepared && prepared.preflight?.ok);
     }
   }
+
+  // 参数预设行：套用 / 保存当前参数为预设 / 删除
+  const presetSel = h('select', { class: 'comfy-input', id: 'refinePresetSelect', style: 'max-width:260px;' });
+  let deletePresetBtn = null;
+  const updatePresetState = () => { if (deletePresetBtn) deletePresetBtn.disabled = !presetSel.value; };
+  const rebuildPresetOptions = (selectedId = '') => {
+    clear(presetSel);
+    presetSel.appendChild(h('option', { value: '', text: '选择细化预设…' }));
+    for (const p of presetsCache) presetSel.appendChild(h('option', { value: String(p.id), text: `[${MODE_LABELS[p.mode] || p.mode}] ${p.name}` }));
+    presetSel.value = selectedId;
+    updatePresetState();
+  };
+  rebuildPresetOptions();
+  const applySelectedPreset = () => {
+    updatePresetState();
+    const p = presetsCache.find((x) => String(x.id) === presetSel.value);
+    if (!p) return;
+    if (p.mode !== mode) {
+      const info = p.mode === 'img2img' ? m2i : ups;
+      if (!info.available) { showToast(`该预设为${MODE_LABELS[p.mode] || p.mode}，当前不可用：${info.reason || '缺少节点或模型'}`); return; }
+      mode = p.mode; prepared = null; renderTabs(); renderPanel();
+    }
+    let params = {};
+    try { params = JSON.parse(p.params_json || '{}'); } catch { params = {}; }
+    applyPresetFn(params);
+    showToast(`已套用预设「${p.name}」，可继续微调后预检`);
+  };
+  presetSel.addEventListener('change', applySelectedPreset);
+  const presetRow = h('div', { class: 'refine-preset-row' },
+    h('span', { class: 'form-label', style: 'margin:0;', text: '参数预设' }), presetSel,
+    h('button', { class: 'button', text: '存为预设', title: '把当前模式的参数保存为预设', on: { click: async () => {
+      const vals = await showFormModal({
+        title: `保存${MODE_LABELS[mode] || mode}预设`,
+        fields: [{ name: 'name', label: '预设名称', value: `${MODE_LABELS[mode] || mode} 预设` }],
+        validate: (v) => (v.name.trim() ? '' : '预设名称不能为空'),
+      });
+      if (!vals) return;
+      try {
+        const res = await saveRefinePreset({ name: vals.name.trim(), mode, params: getParams() });
+        presetsCache = res.presets || presetsCache;
+        rebuildPresetOptions(String(res.id || ''));
+        showToast(`预设「${vals.name.trim()}」已保存`);
+      } catch (e) { showToast('保存预设失败：' + errText(e)); }
+    } } }),
+    h('button', { class: 'button', text: '删除预设', title: '删除当前选中的预设（只删保存的参数，不影响图片和任务）', on: { click: async () => {
+      const p = presetsCache.find((x) => String(x.id) === presetSel.value);
+      if (!p) { showToast('请先在下拉框选择一个预设'); return; }
+      if (!await askConfirm(`删除预设「${p.name}」？（只删除保存的参数，不影响图片和任务）`, '删除细化预设', '删除')) return;
+      try {
+        const res = await deleteRefinePreset(p.id);
+        presetsCache = res.presets || presetsCache.filter((x) => x.id !== p.id);
+        rebuildPresetOptions('');
+        showToast('预设已删除');
+      } catch (e) { showToast('删除预设失败：' + errText(e)); }
+    } } }));
+  deletePresetBtn = presetRow.querySelectorAll('button')[1];
+  updatePresetState();
+  box.insertBefore(presetRow, panelHost);
 
   // 参数被修改后，旧的预检结果即失效，需要重新预检
   const invalidate = () => { if (prepared) { prepared = null; renderPreview(); } };

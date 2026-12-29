@@ -16,7 +16,7 @@ const ids = [
   'shortcutsCloseBtn', 'saveRecipeBtn', 'remixBtn', 'copyWorkflowBtn', 'exportWorkflowBtn', 'cleanExportBtn',
   'findSimilarClusterBtn', 'compareCurrentBtn', 'viewWorkflowNodesBtn', 'batchFavAddBtn', 'batchFavRemoveBtn', 'batchStatusBtn', 'batchTagBtn', 'batchCollectionBtn',
   'batchCompareBtn', 'batchExportBtn', 'workspaceContent',
-  'refineBtn', 'lbLineage', 'refineBadge',
+  'refineBtn', 'lbLineage', 'refineBadge', 'duplicatesView', 'smartAlbumList', 'saveSmartBtn', 'batchRefineBtn',
 ];
 
 export const elements = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));

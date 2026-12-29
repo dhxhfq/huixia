@@ -22,6 +22,7 @@
           <button class="nav-item active" data-view="album" aria-pressed="true"><span>全部图片</span></button>
           <button class="nav-item" data-view="favorite" aria-pressed="false"><span>♥ 收藏夹</span></button>
           <button class="nav-item" data-view="status" aria-pressed="false"><span>状态筛选</span><span class="nav-badge">1–3</span></button>
+          <button class="nav-item" data-view="duplicates" aria-pressed="false"><span>重复与变体</span><span class="nav-badge">整理</span></button>
           <button class="nav-item" data-view="loras" aria-pressed="false"><span>LoRA 库</span></button>
           <button class="nav-item" data-view="recipes" aria-pressed="false"><span>配方与提示词</span></button>
           <button class="nav-item" data-action="refine" aria-pressed="false" title="查看 ComfyUI 细化（重绘/放大）任务"><span>细化任务</span><span class="nav-badge" id="refineBadge" hidden>0</span></button>
@@ -42,6 +43,13 @@
               <button class="side-mini-btn" id="newCollectionBtn" title="新建虚拟相册">＋新建</button>
             </div>
             <div id="collectionList" class="collection-list"></div>
+          </section>
+          <section class="side-section" id="sideSmartAlbumsSection">
+            <div class="side-section-head">
+              <span title="只保存筛选条件，不固定图片清单；图库增减图片后结果自动更新">智能相册</span>
+              <button class="side-mini-btn" id="saveSmartBtn" title="把当前筛选条件保存为智能相册">＋存当前</button>
+            </div>
+            <div id="smartAlbumList" class="collection-list"></div>
           </section>
           <section class="side-section" id="sideStatusSection">
             <div class="side-section-head"><span>按状态快速看</span><button class="side-mini-btn" id="clearStatusSideBtn">清空</button></div>
@@ -174,6 +182,7 @@
               <button class="button" id="batchStatusBtn">设状态</button>
               <button class="button" id="batchTagBtn">加标签</button>
               <button class="button" id="batchCollectionBtn">入相册</button>
+              <button class="button" id="batchRefineBtn" title="按同一模式与参数逐张预检后提交 ComfyUI 细化">批量细化</button>
               <button class="button" id="batchCompareBtn">对比(2张)</button>
               <button class="button" id="batchExportBtn">干净导出</button>
               <button class="button button-danger" id="batchRecycleBtn" disabled>移到回收站（0）</button>
@@ -195,6 +204,7 @@
           <section id="lorasView" class="view-section" hidden></section>
           <section id="recipesView" class="view-section" hidden></section>
           <section id="analyticsView" class="view-section" hidden></section>
+          <section id="duplicatesView" class="view-section" hidden></section>
         </main>
       </div>
     </div>

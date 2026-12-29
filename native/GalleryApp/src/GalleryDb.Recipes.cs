@@ -158,7 +158,9 @@ public sealed partial class GalleryDb
                 if (positive.Length > 50000 || negative.Length > 50000 || note.Length > 5000) { skipped++; continue; }
 
                 string paramsJson = JsonFieldToRaw(el, "params");
+                if (paramsJson == "{}" && el.TryGetProperty("params_json", out _)) paramsJson = JsonFieldToRaw(el, "params_json");
                 string lorasJson = JsonFieldToRaw(el, "loras");
+                if (lorasJson == "[]" && el.TryGetProperty("loras_json", out _)) lorasJson = JsonFieldToRaw(el, "loras_json");
                 string cover = HttpApiHelpers.GetStr(el, "cover_path", "");
                 string source = HttpApiHelpers.GetStr(el, "source_image", "");
                 bool fav = HttpApiHelpers.GetBool(el, "favorite", false);

@@ -85,6 +85,7 @@ export async function getImageInfo(path) {
 
 export async function rebuildIndex() { await request('/db/rebuild_index', { method: 'POST' }); }
 export async function updateImageData() { await request('/db/update_image_data', { method: 'POST' }); }
+export const getSyncStatus = async () => (await request('/api/sync/status')).json();
 
 export async function openImageFile(path) { await request('/open_with_default_app', { method: 'POST', body: { path } }); }
 export async function openImageFolder(path) { await request('/open_folder', { method: 'POST', body: { path } }); }
@@ -174,3 +175,20 @@ export const cancelRefineJob = async (id) => (await request('/api/refine/jobs/ca
 export const retryRefineJob = async (id) => (await request('/api/refine/jobs/retry', { method: 'POST', body: { id } })).json();
 export const ackRefineJobs = async (ids) => (await request('/api/refine/jobs/ack', { method: 'POST', body: { ids } })).json();
 export const getRefineLineage = async (path) => (await request('/api/refine/lineage', { params: { path } })).json();
+
+// ---- 整理 / 效率新接口（v1.5.0） ----
+export const getDuplicates = async (threshold = 8) => (await request('/api/duplicates', { params: { threshold } })).json();
+export const scanDuplicates = async () => (await request('/api/duplicates/scan', { method: 'POST', body: {} })).json();
+export const getDuplicateStatus = async () => (await request('/api/duplicates/status')).json();
+
+export const getRefinePresets = async () => (await request('/api/refine/presets')).json();
+export const saveRefinePreset = async (payload) => (await request('/api/refine/presets/save', { method: 'POST', body: payload })).json();
+export const deleteRefinePreset = async (id) => (await request('/api/refine/presets/delete', { method: 'POST', body: { id } })).json();
+export const getRefineQueueDetail = async () => (await request('/api/refine/queue_detail')).json();
+export const batchQueueRefine = async (payload) => (await request('/api/refine/batch_queue', { method: 'POST', body: payload })).json();
+
+export const getSmartAlbums = async () => (await request('/api/smart_albums')).json();
+export const saveSmartAlbum = async (payload) => (await request('/api/smart_albums/save', { method: 'POST', body: payload })).json();
+export const deleteSmartAlbum = async (id) => (await request('/api/smart_albums/delete', { method: 'POST', body: { id } })).json();
+
+export const getModelHealth = async () => (await request('/api/health/models')).json();

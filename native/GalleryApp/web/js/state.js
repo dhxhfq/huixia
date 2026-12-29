@@ -12,6 +12,7 @@ export const state = {
   statuses: [], ratings: [], dateFrom: '', dateTo: '', minPixels: 0,
   sort: 'newest', viewMode: 'grid',
   archHashFilter: '', promptHashFilter: '', loraNameFilter: '', loraFilterId: '',
+  smartAlbumId: null, smartAlbumName: '',
   thumbSize: 210,
   focusMode: false,
   appVersion: '',
