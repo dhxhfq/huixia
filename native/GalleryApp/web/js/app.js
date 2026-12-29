@@ -395,6 +395,16 @@ function bindEvents() {
   elements.toRecycleBtn.addEventListener('click', () => { void moveToRecycle(); });
   elements.restoreBtn.addEventListener('click', () => { void restoreFile(); });
   elements.purgeBtn.addEventListener('click', () => { void purgeFile(); });
+
+  document.addEventListener('click', (event) => {
+    const currentMenu = event.target.closest?.('.mini-menu');
+    const menuItem = event.target.closest?.('.mini-menu-pop button');
+    document.querySelectorAll('.mini-menu[open]').forEach((menu) => {
+      if (menu !== currentMenu) menu.removeAttribute('open');
+    });
+    if (menuItem) currentMenu?.removeAttribute('open');
+  });
+
   // 点空白退出：以 pointerdown 时的落点判断是否点在空白处。
   // 不能只看 click 的 target——缩放后拖动图片会启用指针捕获，click 的 target 会被重定向成舞台，导致“点图片也退出”
   // 或反过来误判空白；同时去掉拖动后的 350ms 黑窗，拖完马上点空白也能退出。

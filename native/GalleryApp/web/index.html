@@ -226,38 +226,71 @@
         </div>
       </div>
       <aside class="detail-panel">
-        <h2 id="lbTitle">—</h2>
-        <div class="detail-path" id="lbPath">—</div>
-        <div id="assetInspectorHost"></div>
-        <div id="lbLineage" class="lb-lineage" hidden></div>
-        <details open><summary>正向提示词</summary><div class="detail-body" id="lbPos">正在加载…</div></details>
-        <details><summary>负向提示词</summary><div class="detail-body" id="lbNeg">—</div></details>
-        <details><summary>生成参数</summary><div class="detail-body" id="lbParams">—</div></details>
-        <div class="detail-actions">
-          <button class="button" id="backBtn">← 返回上一级</button>
-          <button class="button" id="copyPosBtn">复制正向提示词</button>
-          <button class="button" id="copyAllBtn">复制全部</button>
-          <button class="button" id="copyWorkflowBtn">复制工作流JSON</button>
-          <button class="button" id="exportWorkflowBtn">存工作流.json</button>
-          <button class="button" id="viewWorkflowNodesBtn">节点详情</button>
+        <div class="detail-scroll">
+          <div class="lb-topbar">
+            <button class="lb-back-btn" id="backBtn" type="button">← 返回上一级</button>
+          </div>
+          <h2 id="lbTitle">—</h2>
+          <div class="detail-path" id="lbPath">—</div>
+          <div id="assetInspectorHost"></div>
+          <div id="lbLineage" class="lb-lineage" hidden></div>
+          <div class="meta-section">
+            <details open>
+              <summary>正向提示词</summary>
+              <div class="detail-body" id="lbPos">正在加载…</div>
+            </details>
+            <div class="section-menu-row">
+              <button class="section-mini-btn" id="copyPosBtn" type="button">复制</button>
+              <details class="mini-menu">
+                <summary class="section-mini-btn" aria-label="更多复制选项">更多</summary>
+                <div class="mini-menu-pop align-right">
+                  <button type="button" id="copyAllBtn">复制全部参数</button>
+                </div>
+              </details>
+            </div>
+          </div>
+          <details><summary>负向提示词</summary><div class="detail-body" id="lbNeg">—</div></details>
+          <div class="meta-section">
+            <details>
+              <summary>生成参数</summary>
+              <div class="detail-body" id="lbParams">—</div>
+            </details>
+            <div class="section-menu-row">
+              <details class="mini-menu">
+                <summary class="section-mini-btn">工作流</summary>
+                <div class="mini-menu-pop align-right drop-up">
+                  <button type="button" id="viewWorkflowNodesBtn">节点详情</button>
+                  <button type="button" id="copyWorkflowBtn">复制工作流 JSON</button>
+                  <button type="button" id="exportWorkflowBtn">导出工作流 .json</button>
+                </div>
+              </details>
+            </div>
+          </div>
         </div>
-        <div class="detail-actions">
-          <button class="button" id="openBtn">打开原图</button>
-          <button class="button" id="folderBtn">打开所在文件夹</button>
-          <button class="button" id="cleanExportBtn">干净导出副本</button>
-          <button class="button" id="findSimilarClusterBtn">找同管线图</button>
-          <button class="button" id="compareCurrentBtn">对比此图</button>
+        <div class="lb-dock" id="albumActions">
+          <div class="lb-dock-primary">
+            <button class="button lb-dock-secondary-cta" id="refineBtn" type="button" title="用 ComfyUI 对当前图片做轻量重绘或模型放大，结果自动回流图库">细化 / 放大</button>
+            <button class="button button-primary" id="remixBtn" type="button">复刻 / 变体出图</button>
+          </div>
+          <div class="lb-dock-tools">
+            <button class="dock-chip" id="favImageBtn" type="button" aria-pressed="false">♥ 收藏</button>
+            <button class="dock-chip dock-danger" id="toRecycleBtn" type="button">回收站</button>
+            <button class="dock-chip" id="compareCurrentBtn" type="button">对比</button>
+            <button class="dock-chip" id="saveRecipeBtn" type="button">存配方</button>
+            <details class="mini-menu dock-more">
+              <summary class="dock-chip">更多</summary>
+              <div class="mini-menu-pop drop-up">
+                <button type="button" id="findSimilarClusterBtn">找同管线图</button>
+                <button type="button" id="cleanExportBtn">干净导出副本</button>
+                <button type="button" id="openBtn">打开原图</button>
+                <button type="button" id="folderBtn">打开所在文件夹</button>
+              </div>
+            </details>
+          </div>
         </div>
-        <div class="detail-actions" id="albumActions">
-          <button class="button" id="refineBtn" title="用 ComfyUI 对当前图片做轻量重绘或模型放大，结果自动回流图库">细化 / 放大</button>
-          <button class="button" id="saveRecipeBtn">存为配方</button>
-          <button class="button button-primary" id="remixBtn">复刻/变体出图</button>
-          <button class="button" id="favImageBtn" aria-pressed="false">♥ 收藏</button>
-          <button class="button button-danger" id="toRecycleBtn">移到回收站</button>
-        </div>
-        <div class="detail-actions" id="recycleActions" hidden>
-          <button class="button" id="restoreBtn">恢复原位置</button>
-          <button class="button button-danger" id="purgeBtn">永久删除</button>
+        <div class="lb-dock recycle-dock" id="recycleActions" hidden>
+          <button class="button" id="restoreBtn" type="button">恢复原位置</button>
+          <button class="button button-danger" id="purgeBtn" type="button">永久删除</button>
         </div>
       </aside>
     </section>

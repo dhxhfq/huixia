@@ -79,6 +79,20 @@ try {
         const br = document.getElementById('lbZoomBar').getBoundingClientRect();
         return br.top >= sr.bottom - 0.5 && br.bottom <= innerHeight + 1;
       })(),
+      dockLayout: (() => {
+        const dock = document.getElementById('albumActions');
+        const directIds = ['refineBtn', 'remixBtn', 'favImageBtn', 'toRecycleBtn', 'compareCurrentBtn', 'saveRecipeBtn'];
+        const groupedIds = ['copyAllBtn', 'copyWorkflowBtn', 'exportWorkflowBtn', 'viewWorkflowNodesBtn', 'findSimilarClusterBtn', 'cleanExportBtn', 'openBtn', 'folderBtn'];
+        const visible = (id) => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        return {
+          visible: Boolean(dock && !dock.hidden) && directIds.every(visible),
+          groupedInDom: groupedIds.every((id) => Boolean(document.getElementById(id))),
+          backInTopbar: document.getElementById('backBtn').parentElement.classList.contains('lb-topbar'),
+        };
+      })(),
     };
     const r = stage.getBoundingClientRect();
     stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
@@ -322,7 +336,8 @@ const fOk = f.initialBadge !== undefined && f.toggled && f.restored
   && f.apiMatchedAfterToggle && f.badgeMatchedRestored && f.apiMatchedRestored;
 const zOk = z.initial?.open && z.initial.stage && z.initial.bar && z.initial.label === '100%' && z.initial.scale === 1
   && z.initial.outDisabled && z.initial.fitDisabled && z.initial.actualDisabled
-  && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.initial.zoomBarOutside && z.blankClosed === true
+  && !z.initial.hasCloseBtn && z.initial.navInStage && z.initial.navAligned && z.initial.zoomBarOutside
+  && z.initial.dockLayout?.visible && z.initial.dockLayout.groupedInDom && z.initial.dockLayout.backInTopbar && z.blankClosed === true
   && z.afterWheel?.scale > 1.4 && z.afterWheel.label !== '100%' && !z.afterWheel.outDisabled && !z.afterWheel.fitDisabled
   && z.afterBtnIn?.scale > z.afterWheel.scale && z.afterBtnOut?.scale < z.afterBtnIn.scale
   && z.afterDblFit?.scale === 1 && z.afterDblFit.label === '100%' && z.afterDblFit.fitDisabled
