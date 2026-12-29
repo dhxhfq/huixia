@@ -35,6 +35,8 @@ python native/test_comfy_api.py
 - **SQL**：全部参数化；`LIKE ... ESCAPE '|'` 配合 `EscapeLike`（不要用反斜杠转义）。
 - **工作流状态**：固定 3 档（1 精选通过 / 2 淘汰 / 3 待精修，0 为清除），后端只接受 0–3；旧库 4/5 在 `EnsureSystemSchema` 中迁移到 3。状态元数据（label / action / hint）唯一来源是前端 `view.js` 的 `STATUS_META`，新增或调整状态需同步后端校验、迁移与 `STATUS_META`。
 
+- **自动入库与整理增强（v1.5.0）**：`DirectoryWatcherService` 监听 `PathSafety.GetGalleryRoots(db)`（绑定目录 + refined，仅 `*.png`，防抖 + 补扫），`SyncService.Version` 经 `/api/sync/status` 供前端探测；`DuplicateService`/`GalleryDb.Organize.cs` 只做哈希分组（精确 / dHash 近似 / 同提示词变体），不自动删改原图，清理动作只走既有 `/move_files` 移回收站；`OrganizeEndpoints.cs` 承载重复、细化预设、智能相册、只读队列面板（`/api/refine/queue_detail`）与模型健康检查（`/api/health/models`，只读 `/object_info`，不下载、不改配置）；配方增强必须保持 `{{变量}}` 仅前端填充、不改原配方，导入兼容导出 DTO 的 `params_json`/`loras_json` 字段。前端说明文案优先放进 `infoTip()` 的「?」提示标（`dom.js`），弹层标题提示用 `openCustomModal` 第 5 参或 `showFormModal` 的 `tip`，界面只留操作焦点，不省略提示内容。
+
 ## 测试约定
 
 - 测试通过 `HUIXIA_DATA_DIR` / `HUIXIA_RECYCLE_DIR` 使用隔离临时目录；`native/test_common.py` 统一解析日志、数据库、备份、缩略图与回收站路径。

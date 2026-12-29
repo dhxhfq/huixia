@@ -51,7 +51,11 @@ GalleryDb (SQLite / WAL) ── SyncService（扫描与回填） ── Thumbnai
 | `RefineService.cs` | 细化能力探测（options：节点/模型/LoRA/采样器枚举 + 默认值 + 不可用原因）、上传源图（`huixia_<sha256前16位>.png`，内容哈希去重）、构图 + 预检（远程地址在确认前不上传，`ComfyPreflight` 支持 `deferredUploads` 豁免） |
 | `RefineJobTracker.cs` | 细化任务后台跟踪（单飞循环 2.5 秒）：`/queue` 判定 queued/running，`/history` 判定 success/failed/cancelled；结果回收坚持「本地助手」原则：图库目录（绑定目录含输出子目录、以及 `refined`）里能找到就直接认领（先按绑定目录相对路径认领，再按文件名匹配图库索引中的新文件，不认回收站），找不到才 `/view` 下载写入 `refined\<日期>\` 并入库；写入血缘；连续 3 次查不到标记 interrupted；离线保持原状态 |
 | `GalleryDb.Refine.cs` | `refine_jobs`、`image_lineage` 的读写与按子/父/文件名查询 |
-| `LocalServer.cs` | 路由表、请求来源与媒体类型校验、安全响应头、静态内嵌资源服务 |
+| `DirectoryWatcherService.cs` | 对 `PathSafety.GetGalleryRoots(db)` 挂 `FileSystemWatcher`（仅 `*.png`、含子目录、~900ms 防抖，触发后再补扫一次），绑定目录变化时 `Refresh()`；配合 `SyncService.Version` / `LastSyncMs` 供前端轮询 `/api/sync/status` |
+| `DuplicateService.cs` | 后台计算 9×8 dHash 与 8×8 aHash 写入 `image_hashes`（按大小/mtime 判过期）；精确重复按 `file_fingerprints`，近似重复按 64 位 dHash 分桶 + 并查集（阈值 2–8），同提示词变体按 `prompt_hash` 分组并统计不同 seed；只分组，不删文件 |
+| `GalleryDb.Organize.cs` | 哈希存取、重复/变体候选查询、`refine_presets` / `smart_albums` CRUD、标签用量统计（模型/LoRA 健康检查用） |
+| `OrganizeEndpoints.cs` | `/api/duplicates*`、`/api/refine/presets*`、`/api/smart_albums*`、`GET /api/refine/queue_detail`（只读 `/queue` + `/system_stats`，匹配绘匣任务）、`GET /api/health/models`（只读 `/object_info` 核对模型/LoRA，缺失只提示） |
+| `LocalServer.cs` | 路由表、请求来源与媒体类型校验、安全响应头、静态内嵌资源服务；持有 `DuplicateService` 与 `DirectoryWatcherService` |
 | `*Endpoints.cs` | 各业务 HTTP 路由；统一 JSON 响应与错误码约定 |
 
 ### 数据库表
@@ -60,14 +64,15 @@ GalleryDb (SQLite / WAL) ── SyncService（扫描与回填） ── Thumbnai
 - 管理：`asset_meta`（评分/状态/备注）、`collections`、`collection_images`、`file_fingerprints`、`prompt_recipes`、`prompt_snippets`、`lora_meta`。
 - 状态：`recycle_origins`（回收站完整路径 → 原路径）、`app_settings`（`theme`、`thumb_size`）。
 - 细化闭环：`refine_jobs`（来源图、模式、实际参数 JSON、上传名、ComfyUI `prompt_id`、状态、错误摘要、输出 JSON、`notified` 已读标记、时间戳）、`image_lineage`（子图 → 父图 + 任务 + 模式 + 参数；同步发现子图已消失时一并清理）。
+- 组织与效率：`image_hashes`（dHash/aHash + 文件大小/mtime）、`refine_presets`（名称唯一、模式限 img2img/upscale、参数 JSON）、`smart_albums`（保存筛选条件快照 JSON）。
 - SQL 全部参数化；`LIKE` 统一使用 `ESCAPE '|'` 配合 `EscapeLike`，避免 Windows 路径中的 `\` 被当成转义符导致子目录搜索失效。
 
 ## 前端模块（`native/GalleryApp/web/js/`）
 
-- 入口与状态：`app.js`（启动、视图切换、快捷键、15 秒自动同步）、`state.js`、`dom.js`（`h()` 统一 `textContent`，不拼接未转义 HTML）。
-- 检索与导航：`search_controller.js`（分页/分组/筛选芯片/空状态）、`sidebar.js`、`filters.js`、`view.js`。
+- 入口与状态：`app.js`（启动、视图切换、快捷键、2.5 秒同步版本探测 + 15 秒兜底自动同步）、`state.js`、`dom.js`（`h()` 统一 `textContent`，不拼接未转义 HTML；`infoTip()` 轻量提示标，说明文案放入悬停/聚焦提示，界面保持简洁）。
+- 检索与导航：`search_controller.js`（分页/分组/筛选芯片/空状态、`collectFilterSnapshot` / `applyFilterSnapshot`）、`sidebar.js`（含智能相册列表与保存/重命名/删除）、`filters.js`、`view.js`。
 - 资产管理：`lightbox.js`、`inspector.js`、`batch.js`、`batch_extra.js`。
-- 业务视图：`loras.js`、`recipes.js`、`analytics.js`、`settings.js`、`compare.js`、`workflow_ui.js`、`comfy_ui.js`、`refine_ui.js`（细化弹窗、任务中心、3 秒轮询与完成提示、灯箱血缘展示）。
+- 业务视图：`loras.js`、`recipes.js`（含 `{{变量}}` 填充弹窗与单条 JSON 复制）、`analytics.js`（含模型/LoRA 健康检查）、`duplicates.js`、`settings.js`、`compare.js`（并排/滑动/差分）、`workflow_ui.js`、`comfy_ui.js`、`refine_ui.js`（细化弹窗与参数预设、批量细化、任务中心只读队列面板、3 秒轮询与完成提示、灯箱血缘展示）。
 - 样式：`gallery.css`、`app-shell.css`、`modules.css`。
 - 静态资源以嵌入资源方式打包，新增 `.js/.css` 时须同步加入 `GalleryApp.csproj` 的 `EmbeddedResource`（`LogicalName="GalleryWeb.<路径点分隔>"`）。
 - 回收站目录由服务端 `GET /api/prefs` 返回，前端不在代码中硬编码任何本机路径。
@@ -129,10 +134,11 @@ GalleryDb (SQLite / WAL) ── SyncService（扫描与回填） ── Thumbnai
 - 重试：仅终态任务可重试，读取落库的 `params_json`（含已解析的 seed）重新提交。
 - 血缘：`/api/refine/lineage?path=` 返回 parent、children 与向上最多 20 层的迭代链；灯箱底部展示。
 - 细化结果目录 `<数据目录>\refined` 由程序自动管理：`PathSafety.GetGalleryRoots` = 绑定目录 + refined（去重），参与检索/缩略图/再细化，但禁止手动绑定，也不作为 `IsAllowedDest` 写入目标；回收站原有护栏不变。
+- 预设 / 批量 / 只读面板：细化预设只存参数（模式限 img2img/upscale）；`POST /api/refine/batch_queue` 逐张复用 `SubmitCoreAsync`（每张都做服务端二次预检，不过不调 `/prompt`，单张失败不阻断，1–50 张）；`/api/refine/queue_detail` 与 `/api/health/models` 均只读 ComfyUI，不改配置、不下载文件、不自动整理原图；重复整理只输出分组，用户确认后仅通过既有 `/move_files` 移入回收站。
 
 ## 同步、分页与备份
 
-- 同步可由 `/db/update_image_data`、`/db/rebuild_index` 触发；前端每 15 秒调用轻量探测，总数不变不重绘，总数变化按已加载数量重拉并恢复滚动位置。
+- 同步可由 `/db/update_image_data`、`/db/rebuild_index` 或目录监听触发；`SyncService.Version` 在有新增/待回填时自增，前端每 2.5 秒探测 `/api/sync/status`，版本变化才自动同步，另有 15 秒兜底；总数不变不重绘，总数变化按已加载数量重拉并恢复滚动位置；细化任务成功回流后也会主动触发一次同步。
 - 外部改名/移动：扫描时对消失路径与新增路径按「文件大小 + 快速内容指纹」匹配并重连原有评分/标签/相册归属。
 - 每日备份：仅当图库有图片时生成；备份文件改为 `journal_mode=DELETE` 单文件，自动保留最近 7 份。
 
