@@ -28,7 +28,7 @@
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/dhxhfq/huixia/releases/tag/v1.8.0) 下载 `Huixia-v1.8.0-win-x64.exe`（Windows 10/11 x64，需要系统已安装 WebView2 Runtime；Windows 11 默认自带）。也可按下方说明从源码构建。
+1. 从 [Releases](https://github.com/dhxhfq/huixia/releases/tag/v1.9.0) 下载 `Huixia-v1.9.0-win-x64.exe`（Windows 10/11 x64，需要系统已安装 WebView2 Runtime；Windows 11 默认自带）。也可按下方说明从源码构建。
 2. 双击运行；首次启动点击左下角 **设置**，添加存放 PNG 图片的目录（例如 ComfyUI 的 `output` 目录）。
 3. 后续直接在相册中搜索、评分、整理；需要复刻出图时，在左下角 **设置** 中确认 ComfyUI 地址（默认 `http://127.0.0.1:8188`）。
 
