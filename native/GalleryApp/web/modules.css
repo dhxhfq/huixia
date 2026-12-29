@@ -44,12 +44,14 @@ button.kpi-card.is-clickable:focus-visible { outline: 2px solid var(--accent); o
 .kpi-value { font-size: 27px; line-height: 1.1; font-weight: 750; color: var(--text); font-variant-numeric: tabular-nums; }
 .kpi-unit { margin-left: 3px; font-size: 13px; font-weight: 650; color: var(--muted); }
 .kpi-label { margin-top: 5px; font-size: 13px; color: var(--muted); }
-.kpi-sub { margin-top: 9px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.kpi-sub { min-height: 17px; margin-top: 9px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .kpi-card.is-accent .kpi-value { color: var(--accent); }
 .kpi-card.is-accent .kpi-sub { color: var(--accent); }
 
-.analytics-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; align-items: start; }
+#analyticsView { min-width: 0; max-width: 100%; }
+.analytics-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .analytics-panel { min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 15px 16px; box-shadow: 0 1px 2px rgba(20, 24, 31, .04); }
+.span-7, .span-5, .rank-card { display: flex; flex-direction: column; }
 .span-7 { grid-column: span 7; }
 .span-5 { grid-column: span 5; }
 .span-4 { grid-column: span 4; }
@@ -59,10 +61,10 @@ button.kpi-card.is-clickable:focus-visible { outline: 2px solid var(--accent); o
 .analytics-empty { padding: 28px 8px; text-align: center; font-size: 13px; color: var(--muted); }
 .analytics-empty.compact { padding: 12px 0; }
 
-.trend-chart { display: flex; align-items: stretch; gap: 5px; height: 176px; }
+.trend-chart { flex: 1 1 auto; display: flex; align-items: stretch; gap: 5px; min-height: 190px; }
 .trend-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; }
 button.trend-col { cursor: pointer; }
-.trend-bars { width: 100%; height: 138px; display: flex; align-items: flex-end; justify-content: center; }
+.trend-bars { width: 100%; flex: 1 1 auto; min-height: 145px; display: flex; align-items: flex-end; justify-content: center; }
 .trend-bar { width: min(22px, 72%); min-height: 2px; border-radius: 5px 5px 3px 3px; background: var(--accent); opacity: .28; transition: opacity .13s ease; }
 .trend-col.has-data:hover .trend-bar, .trend-col:focus-visible .trend-bar { opacity: .72; }
 .trend-col.is-peak .trend-bar { opacity: 1; }
@@ -75,7 +77,7 @@ button.trend-col { cursor: pointer; }
 .seg-bar { display: flex; gap: 2px; height: 10px; overflow: hidden; border-radius: 999px; background: var(--panel-2); }
 .seg { display: block; height: 100%; min-width: 0; border-radius: 999px; }
 .legend { display: grid; gap: 2px; margin-top: 9px; }
-.legend-row { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto 40px; align-items: center; gap: 8px; width: 100%; padding: 5px 7px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; }
+.legend-row { display: grid; grid-template-columns: 9px minmax(0, 1fr) 34px 42px; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; box-sizing: border-box; }
 button.legend-row:not(:disabled) { cursor: pointer; }
 button.legend-row:not(:disabled):hover, button.legend-row:focus-visible { background: var(--accent-soft); outline: none; }
 .legend-row:disabled { color: var(--muted); cursor: default; }
@@ -84,8 +86,12 @@ button.legend-row:not(:disabled):hover, button.legend-row:focus-visible { backgr
 .legend-count { font-weight: 650; font-variant-numeric: tabular-nums; }
 .legend-pct { color: var(--muted); font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.rank-list { display: flex; flex-direction: column; gap: 2px; max-height: 318px; overflow-y: auto; padding-right: 2px; }
-.rank-row { display: grid; grid-template-columns: 20px minmax(68px, 1.2fr) minmax(44px, 1fr) 32px 38px; align-items: center; gap: 8px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.rank-list { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-height: 252px; max-height: 336px; overflow-y: auto; padding-right: 4px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.rank-list::-webkit-scrollbar { width: 8px; }
+.rank-list::-webkit-scrollbar-track { background: transparent; }
+.rank-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.rank-list::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.rank-row { display: grid; grid-template-columns: 18px minmax(0, 1.15fr) minmax(54px, 1fr) 34px 42px; align-items: center; gap: 8px; width: 100%; min-height: 31px; padding: 4px 7px; box-sizing: border-box; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .rank-row:hover, .rank-row:focus-visible { background: var(--accent-soft); outline: none; }
 .rank-index { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: center; }
 .rank-row.is-top .rank-index { color: var(--accent); font-weight: 750; }
@@ -97,6 +103,7 @@ button.legend-row:not(:disabled):hover, button.legend-row:focus-visible { backgr
 
 .health-panel { padding: 0; }
 .health-head { display: flex; align-items: center; gap: 6px; padding-right: 13px; }
+.health-head .info-tip::after { left: auto; right: 0; }
 .health-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 14px 0 14px 16px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; }
 .health-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .health-chevron { margin-left: auto; color: var(--muted); transition: transform .15s ease; }
@@ -119,7 +126,9 @@ button.legend-row:not(:disabled):hover, button.legend-row:focus-visible { backgr
 
 @media (max-width: 1180px) {
   .span-7, .span-5, .span-4 { grid-column: span 12; }
-  .rank-list { max-height: 260px; }
+  .trend-chart { min-height: 176px; }
+  .trend-bars { min-height: 138px; }
+  .rank-list { min-height: 0; max-height: 260px; }
 }
 @media (max-width: 720px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -101,7 +101,7 @@ body { overflow: hidden; }
 .filter-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); border-radius: 14px; padding: 2px 9px; font-size:13px; cursor: pointer; }
 .filter-chip.not { background: rgba(220, 60, 60, 0.08); color: #c0392b; border-color: rgba(200, 50, 50, 0.45); }
 
-.workspace-content { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 12px 14px 40px; }
+.workspace-content { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; position: relative; padding: 12px 14px 40px; }
 .view-section[hidden] { display: none !important; }
 
 .image-grid { grid-template-columns: repeat(auto-fill, minmax(var(--thumb-w, 210px), 1fr)); gap: 12px; }

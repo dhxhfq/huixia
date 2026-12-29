@@ -120,8 +120,9 @@ try {
       legendRows: document.querySelectorAll('#analyticsView .legend-row').length,
       rankRows: document.querySelectorAll('#analyticsView .rank-row').length,
       duplicateTooltips: [...document.querySelectorAll('.info-tip')].filter((e) => e.hasAttribute('title')).length,
+      mainOverflowX: getComputedStyle(document.querySelector('#workspaceContent')).overflowX,
     };
-    if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0) {
+    if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0 || overview.mainOverflowX !== 'hidden') {
       throw new Error('analytics overview layout failed: ' + JSON.stringify(overview));
     }
     const btn = [...document.querySelectorAll('#analyticsView button')].find((b) => b.textContent === '开始检查');

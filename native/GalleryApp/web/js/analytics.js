@@ -52,9 +52,9 @@ function renderAnalytics(host, a) {
 
   host.appendChild(renderHeader());
   host.appendChild(h('div', { class: 'kpi-grid' },
-    kpiCard({ value: String(total), label: 'PNG 总数', sub: '查看全部图片', click: () => hooks.onOpenAll() }),
-    kpiCard({ value: String(a.total_gb ?? 0), unit: 'GB', label: '占用空间' }),
-    kpiCard({ value: String(a.avg_mp ?? 0), unit: 'MP', label: '平均像素规模' }),
+    kpiCard({ value: String(total), label: 'PNG 总数', sub: '点击查看全部图片', click: () => hooks.onOpenAll() }),
+    kpiCard({ value: String(a.total_gb ?? 0), unit: 'GB', label: '占用空间', sub: '当前索引原图大小' }),
+    kpiCard({ value: String(a.avg_mp ?? 0), unit: 'MP', label: '平均像素', sub: '按宽 × 高计算' }),
     kpiCard({
       value: String(pending),
       label: '待精修',
