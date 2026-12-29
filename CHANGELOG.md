@@ -20,6 +20,13 @@
 - `ui_lightbox_test.mjs` 新增操作坞结构断言：高频按钮常驻、低频按钮仍保留在 DOM、返回入口位于顶部。
 - 使用 `native\publish\绘匣.exe`（v1.8.0）完整回归通过：后端 6 套 + UI 10 套全部 PASS，UI 未捕获 JS 异常。首轮 `ui_compare_test.mjs`、`ui_comfy_test.mjs` 仅末尾辅助截图等待超时，功能断言与 JS 异常检查均通过；关闭残留进程后重跑完整套件全部通过。
 
+### 发布产物
+
+- GitHub Release：<https://github.com/dhxhfq/huixia/releases/tag/v1.8.0>
+- 安装包：`Huixia-v1.8.0-win-x64.exe`，大小 `73,667,031` 字节（约 70.25 MiB）。
+- SHA256：`8BB6113170A151D64A8BC0E10C69F68873E2907B562F92D5ADBC197FC623741C`。
+- Release 资产摘要与本地构建产物一致，下载地址返回 HTTP 200。
+
 ## [1.7.1] - 2026-12-29
 
 整理使用统计页的栅格节奏：顶部趋势与评分状态卡片等高，下方模型 / LoRA / 采样器排行卡片统一行高、列宽、滚动区域和滚动条预留位，KPI 副说明对齐；主内容区禁用横向滚动，长提示浮层不再撑出底部横向滚动条。
