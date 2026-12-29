@@ -66,6 +66,6 @@ public static class SettingsEndpoints
         string theme = db.GetSetting("theme", "light");
         if (theme is not ("light" or "dark")) theme = "light";
         int thumbSize = int.TryParse(db.GetSetting("thumb_size", "210"), out int v) ? Math.Clamp(v, 140, 320) : 210;
-        return new { theme, thumb_size = thumbSize, recycle_dir = PathSafety.RecycleDir };
+        return new { theme, thumb_size = thumbSize, recycle_dir = PathSafety.RecycleDir, refined_dir = PathSafety.RefinedDir };
     }
 }

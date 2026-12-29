@@ -1,7 +1,7 @@
 import { deleteCollection, getCollections, getFolders, getSmartAlbums, saveSmartAlbum, deleteSmartAlbum, updateCollection } from './api.js';
 import { state } from './state.js';
 import { h, clear } from './dom.js';
-import { askConfirm, elements, showToast, STATUS_META, statusLabel } from './view.js';
+import { askConfirm, elements, showToast } from './view.js';
 import { showFormModal } from './modal.js';
 import { collectFilterSnapshot, applyFilterSnapshot } from './search_controller.js';
 
@@ -23,7 +23,6 @@ export function initSidebar(hooks) {
     void loadFolderTree();
   });
   document.getElementById('refreshFoldersBtn')?.addEventListener('click', () => { void loadFolderTree(); void loadCollectionsList(); void loadSmartAlbumsList(); });
-  document.getElementById('clearStatusSideBtn')?.addEventListener('click', () => { state.statuses = []; if (window.__refreshFilterWidgets) window.__refreshFilterWidgets(); void hOut.loadImages(); renderSideStatusList(); });
   document.getElementById('newCollectionBtn')?.addEventListener('click', () => { void createCollectionFlow(); });
   document.getElementById('saveSmartBtn')?.addEventListener('click', () => { void createSmartAlbumFlow(); });
 }
@@ -32,7 +31,7 @@ export function highlightSideNav() {
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
     const v = btn.dataset.view;
     if (!v) continue; // 非视图入口（如「细化任务」动作按钮）不参与高亮
-    const active = v === state.view || (v === 'status' && state.statuses?.length > 0 && state.view === 'album');
+    const active = v === state.view;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   }
@@ -113,14 +112,14 @@ export async function loadCollectionsList() {
     const data = await getCollections();
     clear(host);
     if (!(data.collections || []).length) {
-      host.appendChild(h('div', { class: 'module-card-meta', style: 'padding:2px 8px;', text: '还没有相册，点右上「＋新建」创建' }));
+      host.appendChild(h('div', { class: 'module-card-meta', style: 'padding:2px 8px;', text: '暂无相册，点右上「＋新建」' }));
       return;
     }
     for (const c of data.collections) {
       const selected = state.collectionId === c.id;
+      const detailTip = c.note ? `${c.name} — ${c.note}（点击按相册筛选）` : `${c.name}（点击按相册筛选）`;
       const row = h('div', { class: `col-item${selected ? ' selected' : ''}` },
-        h('span', { style: 'width:16px;text-align:center;flex-shrink:0;font-size:12px;', text: '📁' }),
-        h('button', { class: 'col-label', text: c.name, title: c.note || c.name, on: { click: () => { state.collectionId = c.id; state.collectionName = c.name; state.folder = ''; state.smartAlbumId = null; state.smartAlbumName = ''; hOut.switchView('album', { keepFilters: true }); void loadSmartAlbumsList(); } } }),
+        h('button', { class: 'col-label', text: c.name, title: detailTip, on: { click: () => { state.collectionId = c.id; state.collectionName = c.name; state.folder = ''; state.smartAlbumId = null; state.smartAlbumName = ''; hOut.switchView('album', { keepFilters: true }); void loadSmartAlbumsList(); } } }),
         h('span', { class: 'count-pill', text: String(c.count) }),
         h('button', { class: 'col-action', title: '重命名/编辑说明', text: '✎', on: { click: (e) => { e.stopPropagation(); void editCollectionFlow(c); } } }),
         h('button', { class: 'col-action', title: '删除虚拟相册', text: '×', on: { click: (e) => { e.stopPropagation(); void removeCollectionFlow(c); } } }));
@@ -142,13 +141,12 @@ export async function loadSmartAlbumsList() {
     clear(host);
     const albums = data.albums || [];
     if (!albums.length) {
-      host.appendChild(h('div', { class: 'module-card-meta', style: 'padding:2px 8px;', text: '把当前筛选条件存下来，比如「待精修的 2K 以上」。先调好筛选再点右上「＋存当前」' }));
+      host.appendChild(h('div', { class: 'module-card-meta', style: 'padding:2px 8px;', text: '暂无智能相册，设好筛选后点「＋存当前」' }));
       return;
     }
     for (const a of albums) {
       const selected = state.smartAlbumId === a.id;
       const row = h('div', { class: `col-item${selected ? ' selected' : ''}` },
-        h('span', { style: 'width:16px;text-align:center;flex-shrink:0;font-size:12px;', text: '🔎' }),
         h('button', { class: 'col-label', text: a.name, title: '点击恢复这组筛选条件并动态检索', on: { click: () => openSmartAlbum(a) } }),
         h('button', { class: 'col-action', title: '重命名', text: '✎', on: { click: (e) => { e.stopPropagation(); void renameSmartAlbumFlow(a); } } }),
         h('button', { class: 'col-action', title: '删除智能相册', text: '×', on: { click: (e) => { e.stopPropagation(); void removeSmartAlbumFlow(a); } } }));
@@ -263,20 +261,3 @@ async function removeCollectionFlow(c) {
   } catch (e) { showToast('删除失败：' + e.message); }
 }
 
-export function renderSideStatusList() {
-  const host = elements.sideStatusList;
-  if (!host) return;
-  clear(host);
-  for (const s of STATUS_META.filter((x) => x.id > 0)) {
-    const active = state.statuses.length === 1 && state.statuses[0] === s.id;
-    host.appendChild(h('button', {
-      class: `nav-item side-status-item${active ? ' active' : ''}`,
-      title: `${s.label} — 处理方式：${s.hint}`,
-      'aria-pressed': String(active),
-      dataset: { status: String(s.id) },
-      on: { click: () => { state.statuses = [s.id]; if (window.__refreshFilterWidgets) window.__refreshFilterWidgets(); hOut.switchView('status', { keepFilters: true }); } },
-    },
-      h('span', { class: 'side-status-main' }, h('span', { class: 'status-swatch', style: `background:${s.color}` }), s.label),
-      h('span', { class: 'side-status-action', text: `→ ${s.action}` })));
-  }
-}

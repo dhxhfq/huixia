@@ -20,9 +20,8 @@
         </div>
         <nav class="side-nav" id="sideNav">
           <button class="nav-item active" data-view="album" aria-pressed="true"><span>全部图片</span></button>
-          <button class="nav-item" data-view="favorite" aria-pressed="false"><span>♥ 收藏夹</span></button>
-          <button class="nav-item" data-view="status" aria-pressed="false"><span>状态筛选</span><span class="nav-badge">1–3</span></button>
-          <button class="nav-item" data-view="duplicates" aria-pressed="false"><span>重复与变体</span><span class="nav-badge">整理</span></button>
+          <button class="nav-item" data-view="favorite" aria-pressed="false"><span>收藏夹</span></button>
+          <button class="nav-item" data-view="duplicates" aria-pressed="false"><span>重复与变体</span></button>
           <button class="nav-item" data-view="loras" aria-pressed="false"><span>LoRA 库</span></button>
           <button class="nav-item" data-view="recipes" aria-pressed="false"><span>配方与提示词</span></button>
           <button class="nav-item" data-action="refine" aria-pressed="false" title="查看 ComfyUI 细化（重绘/放大）任务"><span>细化任务</span><span class="nav-badge" id="refineBadge" hidden>0</span></button>
@@ -32,45 +31,46 @@
         <div class="sidebar-scroll">
           <section class="side-section" id="sideFoldersSection">
             <div class="side-section-head">
-              <span>文件夹（点击筛选）</span>
+              <span class="side-section-title">文件夹<span class="info-tip" tabindex="0" role="note" aria-label="点击文件夹名筛选该目录，右侧数字为图片数量；清空 取消目录筛选，↻ 刷新目录树。" data-tip="点击文件夹名筛选该目录，右侧数字为图片数量；清空 取消目录筛选，↻ 刷新目录树。" title="点击文件夹名筛选该目录，右侧数字为图片数量；清空 取消目录筛选，↻ 刷新目录树。"></span></span>
               <span><button class="side-mini-btn" id="clearFolderBtn" title="取消文件夹筛选">清空</button> <button class="side-mini-btn" id="refreshFoldersBtn" title="刷新目录树">↻</button></span>
             </div>
             <div id="folderTree" class="folder-tree"></div>
           </section>
           <section class="side-section" id="sideCollectionsSection">
             <div class="side-section-head">
-              <span>虚拟相册（不动磁盘）</span>
+              <span class="side-section-title">虚拟相册<span class="info-tip" tabindex="0" role="note" aria-label="虚拟相册只在软件内归集图片，不移动或复制磁盘文件；点相册名筛选，悬停名称可看说明；✎ 改名或写说明，× 删除相册。" data-tip="虚拟相册只在软件内归集图片，不移动或复制磁盘文件；点相册名筛选，悬停名称可看说明；✎ 改名或写说明，× 删除相册。" title="虚拟相册只在软件内归集图片，不移动或复制磁盘文件；点相册名筛选，悬停名称可看说明；✎ 改名或写说明，× 删除相册。"></span></span>
               <button class="side-mini-btn" id="newCollectionBtn" title="新建虚拟相册">＋新建</button>
             </div>
             <div id="collectionList" class="collection-list"></div>
           </section>
           <section class="side-section" id="sideSmartAlbumsSection">
             <div class="side-section-head">
-              <span title="只保存筛选条件，不固定图片清单；图库增减图片后结果自动更新">智能相册</span>
+              <span class="side-section-title">智能相册<span class="info-tip" tabindex="0" role="note" aria-label="智能相册只保存筛选条件，不固定图片清单；图库增减图片后结果自动更新。先调好筛选，再点「＋存当前」。" data-tip="智能相册只保存筛选条件，不固定图片清单；图库增减图片后结果自动更新。先调好筛选，再点「＋存当前」。" title="智能相册只保存筛选条件，不固定图片清单；图库增减图片后结果自动更新。先调好筛选，再点「＋存当前」。"></span></span>
               <button class="side-mini-btn" id="saveSmartBtn" title="把当前筛选条件保存为智能相册">＋存当前</button>
             </div>
             <div id="smartAlbumList" class="collection-list"></div>
           </section>
-          <section class="side-section" id="sideStatusSection">
-            <div class="side-section-head"><span>按状态快速看</span><button class="side-mini-btn" id="clearStatusSideBtn">清空</button></div>
-            <div id="sideStatusList"></div>
-          </section>
         </div>
         <div class="sidebar-footer">
-          <button class="button" id="openSettingsBtn">⚙ 设置</button>
-          <button class="button" id="themeToggleBtn" title="浅色/深色主题切换">🌙 深色</button>
+          <button class="button" id="openSettingsBtn" title="扫描目录、外观与 ComfyUI 连接">设置</button>
+          <button class="button" id="themeToggleBtn" title="浅色/深色主题切换">深色</button>
         </div>
       </aside>
 
       <div class="main-workspace">
         <header class="toolbar topbar" id="topbar">
           <div class="topbar-row">
-            <h2 class="view-title" id="viewTitle">全部图片</h2>
-            <span class="stat-chip" id="stat" role="status" aria-live="polite">正在加载…</span>
-            <button class="button" id="backAlbumBtn" hidden>← 返回全部图片</button>
+            <div class="topbar-head">
+              <h2 class="view-title" id="viewTitle">全部图片</h2>
+              <span class="stat-chip" id="stat" role="status" aria-live="polite">正在加载…</span>
+              <button class="button" id="backAlbumBtn" hidden title="返回全部图片（Esc）">← 返回全部图片</button>
+            </div>
             <span class="toolbar-spacer gallery-only-ctrl"></span>
-            <input id="q" class="search-input-wide gallery-only-ctrl" type="search" placeholder='关键词（, 同时含 ; 任一含 ! 排除 "" 精确词组）' title='支持 , 且 ; 或 ! 排除，例如：夜景, 灯笼 ; 竹林 ,! 低饱和' />
-            <select id="sortSelect" class="gallery-only-ctrl" title="排序方式">
+            <div class="search-box gallery-only-ctrl">
+              <input id="q" class="search-input-wide" type="search" placeholder="搜索图片…" aria-label="搜索图片" title='搜索文件名、提示词或备注（模糊匹配）；空格分隔多个词需同时包含。高级语法：, 同时含；; 任一含；! 排除；"" 精确词组。' />
+              <button class="button button-primary" id="searchBtn" type="button" title="执行搜索（Enter）">搜索</button>
+            </div>
+            <select id="sortSelect" class="gallery-only-ctrl" title="排序方式" aria-label="排序方式">
               <option value="newest">最新在前</option>
               <option value="oldest">最旧在前</option>
               <option value="name_asc">名称 A→Z</option>
@@ -81,10 +81,9 @@
               <option value="size_asc">文件最小</option>
               <option value="res_desc">分辨率最高</option>
             </select>
-            <button class="button button-primary gallery-only-ctrl" id="searchBtn">搜索</button>
-            <button class="button gallery-only-ctrl" id="filterToggleBtn" aria-pressed="false">筛选 ▾</button>
-            <button class="button gallery-only-ctrl" id="viewModeBtn" title="网格/列表视图切换">列表</button>
-            <button class="button" id="refreshBtn" title="立即增量扫描新图">同步新图</button>
+            <button class="button gallery-only-ctrl" id="filterToggleBtn" aria-pressed="false" title="展开更多筛选条件">筛选</button>
+            <button class="button gallery-only-ctrl" id="viewModeBtn" title="切换网格 / 列表视图">列表</button>
+            <button class="button gallery-only-ctrl" id="refreshBtn" title="立即扫描并同步新入库的图片">同步新图</button>
           </div>
 
           <div class="filter-panel" id="filterPanel" hidden>
@@ -128,10 +127,6 @@
               <div class="rating-chips" id="ratingChips"></div>
             </div>
             <div class="filter-cell">
-              <span>工作流状态（可多选）</span>
-              <div class="status-chips" id="statusChips"></div>
-            </div>
-            <div class="filter-cell">
               <span>修改日期起止</span>
               <div class="inspector-row" style="margin:0;flex-wrap:nowrap;">
                 <input type="date" id="dateFrom" /> <input type="date" id="dateTo" />
@@ -163,7 +158,7 @@
           <div class="active-chips" id="activeChips"></div>
           <div class="error-banner" id="err" role="alert" hidden></div>
           <div class="recycle-bar" id="recycleBar" hidden>
-            <span>回收站视图：文件已从相册移出，可「恢复原位置」或「永久删除」（不可恢复，需两次确认）。</span>
+            <span>回收站：文件已从相册移出，可恢复原位置；永久删除不可恢复，需二次确认。</span>
           </div>
 
           <div class="status-hint-bar" id="statusHintBar" hidden>
@@ -197,6 +192,10 @@
 
         <main class="workspace-content" id="workspaceContent">
           <section id="albumView" class="view-section">
+            <div class="gallery-quickbar" id="statusFilterBar">
+              <span class="quickbar-label">工作流状态</span>
+              <div class="status-chips" id="statusFilterChips"></div>
+            </div>
             <div class="image-grid" id="grid"></div>
             <div class="list-wrap" id="listWrap" hidden></div>
             <div class="pager-bar" id="pagerBar"><span id="pagerInfo"></span><button class="button" id="loadMoreBtn">加载更多</button></div>

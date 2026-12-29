@@ -201,6 +201,21 @@ public sealed partial class GalleryDb
 
     private static string BuildKeywordWhere(string keyword, SqliteCommand cmd)
     {
+        // 普通输入（无高级符号）按空白分词做模糊包含：每个词都要出现在文件名、EXIF 或备注里
+        if (keyword.IndexOfAny(new[] { ',', ';', '!', '"' }) < 0)
+        {
+            var plainTerms = keyword.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (plainTerms.Length == 0) return "";
+            var plainSql = new List<string>();
+            for (int pi = 0; pi < plainTerms.Length; pi++)
+            {
+                string paramName = $"@kw{pi}";
+                cmd.Parameters.AddWithValue(paramName, "%" + EscapeLike(plainTerms[pi]) + "%");
+                plainSql.Add($"(i.name LIKE {paramName} ESCAPE '|' OR i.exif LIKE {paramName} ESCAPE '|' OR EXISTS (SELECT 1 FROM asset_meta amk WHERE amk.image_path=i.path AND amk.comment LIKE {paramName} ESCAPE '|'))");
+            }
+            return "(" + string.Join(" AND ", plainSql) + ")";
+        }
+        // 高级语法保留：, 同时含；; 任一含；! 排除；"" 精确词组
         var orGroups = keyword.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (orGroups.Count == 0) return "";
         var groupSql = new List<string>();

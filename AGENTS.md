@@ -33,7 +33,7 @@ python native/test_comfy_api.py
 - **ComfyUI 护栏**：`/api/comfy/queue` 与 `/api/refine/queue` 都在服务端强制二次预检，失败返回 400 且不调用 ComfyUI `/prompt`；不修改 ComfyUI 配置文件、不重启 ComfyUI。
 - **细化闭环约束**：`RefineGraphBuilder` 使用固定模板构图（img2img / upscale），不改造源图工作流、永不改写源图；提交前必须上传源图（本机先传，远程地址仅在用户确认后上传，prepare 时用 `deferredUploads` 跳过 LoadImage 枚举校验）；结果回收坚持「本地助手」原则：图库目录（绑定目录含输出子目录、以及 refined）里能找到就直接认领（先按绑定目录相对路径认领，再按文件名匹配图库索引中的新文件，`IsInGalleryRoots` 不含回收站）；找不到才 `/view` 下载到 `refined\<日期>\` 并入库；`RefineJobTracker` 是单飞循环，离线时保持任务状态不变，运行中取消必须先确认 `/queue` 里运行的就是本任务才发 `/interrupt`；重试沿用落库的实际 seed。
 - **SQL**：全部参数化；`LIKE ... ESCAPE '|'` 配合 `EscapeLike`（不要用反斜杠转义）。
-- **工作流状态**：固定 3 档（1 精选通过 / 2 淘汰 / 3 待精修，0 为清除），后端只接受 0–3；旧库 4/5 在 `EnsureSystemSchema` 中迁移到 3。状态元数据（label / action / hint）唯一来源是前端 `view.js` 的 `STATUS_META`，新增或调整状态需同步后端校验、迁移与 `STATUS_META`。
+- **工作流状态**：固定 3 档（1 精选通过 / 2 淘汰 / 3 待精修，0 为清除），后端只接受 0–3；旧库 4/5 在 `EnsureSystemSchema` 中迁移到 3。状态元数据（label / action / hint）唯一来源是前端 `view.js` 的 `STATUS_META`，新增或调整状态需同步后端校验、迁移与 `STATUS_META`。界面只在图片区顶部 `#statusFilterBar` 放一排彩色快捷状态筛选，选中单状态显示处理方式提示条；侧栏不再重复状态导航，切换「全部图片 / 收藏夹」主导航时清空残留筛选（`switchView` 的 `!keepFilters` 分支）。
 
 - **自动入库与整理增强（v1.5.0）**：`DirectoryWatcherService` 监听 `PathSafety.GetGalleryRoots(db)`（绑定目录 + refined，仅 `*.png`，防抖 + 补扫），`SyncService.Version` 经 `/api/sync/status` 供前端探测；`DuplicateService`/`GalleryDb.Organize.cs` 只做哈希分组（精确 / dHash 近似 / 同提示词变体），不自动删改原图，清理动作只走既有 `/move_files` 移回收站；`OrganizeEndpoints.cs` 承载重复、细化预设、智能相册、只读队列面板（`/api/refine/queue_detail`）与模型健康检查（`/api/health/models`，只读 `/object_info`，不下载、不改配置）；配方增强必须保持 `{{变量}}` 仅前端填充、不改原配方，导入兼容导出 DTO 的 `params_json`/`loras_json` 字段。前端说明文案优先放进 `infoTip()` 的「?」提示标（`dom.js`），弹层标题提示用 `openCustomModal` 第 5 参或 `showFormModal` 的 `tip`，界面只留操作焦点，不省略提示内容。
 

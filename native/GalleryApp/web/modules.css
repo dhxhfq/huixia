@@ -115,14 +115,19 @@ body.dark .refine-job-error { color: #ff9e8f; }
 .lb-lineage .lineage-thumb-btn img { width: 48px; height: 48px; object-fit: cover; border-radius: 5px; border: 1px solid var(--border); display: block; background: #141619; }
 .lb-lineage .lineage-link { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-size: 12px; text-decoration: underline; text-align: left; word-break: break-all; }
 
-/* 工作流状态（3 档：精选通过 / 淘汰 / 待精修），每档带对应的处理方式 */
-.side-status-item { flex-direction: column; align-items: stretch; gap: 1px; padding: 6px 10px; }
-.side-status-main { display: flex; align-items: center; gap: 2px; font-size: 13px; }
-.side-status-action { font-size: 11px; color: var(--muted); font-weight: 400; padding-left: 13px; line-height: 1.35; }
-.side-status-item.active .side-status-action { color: var(--accent); opacity: .85; }
+/* 工作流状态（3 档：精选通过 / 淘汰 / 待精修）：图片区顶部直接可点的彩色状态筛选，每档带处理方式提示 */
+.gallery-quickbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; }
+.gallery-quickbar[hidden] { display: none !important; }
+.quickbar-label { font-size: 13px; color: var(--muted); font-weight: 600; margin-right: 2px; }
+.status-filter-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 4px 11px; font-size: 13px; cursor: pointer; line-height: 1.4; transition: border-color .12s ease, background .12s ease; }
+.status-filter-chip:hover { border-color: var(--st-color, var(--accent)); }
+.status-filter-chip:focus-visible { outline: 2px solid var(--st-color, var(--accent)); outline-offset: 2px; }
+.status-filter-chip[aria-pressed="true"] { border-color: var(--st-color, var(--accent)); background: var(--st-bg, var(--accent-soft)); font-weight: 600; box-shadow: inset 0 0 0 1px var(--st-color, var(--accent)); }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .status-hint-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 1.5; }
 .status-hint-bar[hidden] { display: none; }
-.status-hint-bar .status-swatch { flex-shrink: 0; }
+.status-hint-bar .status-swatch { flex-shrink: 0; margin-right: 0; }
+.status-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ctx-hint { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .ctx-item:hover .ctx-hint, .ctx-item:focus-visible .ctx-hint { color: var(--accent); }
 

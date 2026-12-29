@@ -1,6 +1,6 @@
 import { listRecycleFiles, searchAdvanced, getGroupedSearch, thumbnailUrl } from './api.js';
 import { PAGE_SIZE, state } from './state.js';
-import { clearError, elements, renderGrid, renderGroupedGrid, renderListTable, renderTagValues, setFavoriteOnly, showError, showToast, statusLabel, updateStatusHintBar } from './view.js';
+import { clearError, elements, renderGrid, renderGroupedGrid, renderListTable, renderTagValues, setFavoriteOnly, showError, showToast, updateStatusHintBar } from './view.js';
 import { h, clear } from './dom.js';
 
 let requestSeq = 0;
@@ -53,7 +53,8 @@ function thumbFn(file) {
 export function renderLoadedFiles() {
   if (elements.grid) elements.grid.style.setProperty('--thumb-w', `${state.thumbSize || 210}px`);
   const noBoundDirs = state.mode !== 'recycle' && state.view === 'album' && !(state.boundDirs || []).length;
-  const emptyText = noBoundDirs ? '还没有绑定扫描目录，请点左下角「设置」添加存放 PNG 的目录' : '';
+  let emptyText = noBoundDirs ? '还没有绑定扫描目录，请点左下角「设置」添加存放 PNG 的目录' : '';
+  if (!noBoundDirs && state.view === 'favorite' && !state.files.length) emptyText = '还没有收藏图片：打开图片后点「♥ 收藏」或按 F 收藏';
   if (state.viewMode === 'list' && !state.groups && state.mode !== 'recycle') {
     renderListTable(state.files, hooks.handleCardClick, { ...expandedBatch(), thumbnailUrl: thumbFn, emptyText });
     hooks.updateBatchUI();
@@ -244,14 +245,14 @@ export function renderChips() {
     const opt = elements.loraType?.selectedOptions?.[0]?.textContent || state.loraFilterId;
     chips.push({ text: `LoRA：${opt.split('（')[0]}`, onClear: () => { state.loraFilterId = ''; elements.loraType.value = ''; } });
   }
-  if (state.favoriteOnly || state.view === 'favorite') chips.push({ text: '♥ 只看收藏', onClear: () => { state.favoriteOnly = false; setFavoriteOnly(false); if (state.view === 'favorite') state.view = 'album'; } });
+  if (state.favoriteOnly && state.view !== 'favorite') chips.push({ text: '♥ 只看收藏', onClear: () => { state.favoriteOnly = false; setFavoriteOnly(false); } });
   for (const c of state.tagChips) {
     chips.push({
       text: `${c.mode === 'not' ? '排除' : '含'} · ${c.name}`, cls: c.mode === 'not' ? 'filter-chip not' : 'filter-chip',
       onClear: () => { state.tagChips = state.tagChips.filter((x) => !(x.id === c.id && x.mode === c.mode)); },
     });
   }
-  for (const s of state.statuses) chips.push({ text: `状态：${statusLabel(s)}`, onClear: () => { state.statuses = state.statuses.filter((x) => x !== s); } });
+  // 状态筛选已经由图片区顶部的彩色快捷芯片直接呈现，这里不再重复一个「状态：xx ×」标签
   for (const r of state.ratings) chips.push({ text: r === 0 ? '未评分' : `评分：${r} 星`, onClear: () => { state.ratings = state.ratings.filter((x) => x !== r); } });
   if (state.archHashFilter) chips.push({ text: `管线 #${state.archHashFilter}`, onClear: () => { state.archHashFilter = ''; } });
   if (state.promptHashFilter) chips.push({ text: `提示词 #${state.promptHashFilter}`, onClear: () => { state.promptHashFilter = ''; } });

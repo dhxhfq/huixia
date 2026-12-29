@@ -10,9 +10,9 @@ const ids = [
   'confirmOkBtn', 'batchBtn', 'batchBar', 'batchStat', 'selectAllBtn', 'clearSelectionBtn', 'batchAlbumActions',
   'batchRecycleActions', 'batchRecycleBtn', 'batchRestoreBtn', 'batchPurgeBtn', 'batchBackBtn', 'backBtn',
   'backAlbumBtn', 'filterPanel', 'filterToggleBtn', 'activeChips', 'sortSelect', 'dateFrom', 'dateTo', 'minRes',
-  'thumbSizeRange', 'ratingChips', 'statusChips', 'viewTitle', 'viewModeBtn', 'listWrap', 'pagerInfo', 'loadMoreBtn',
+  'thumbSizeRange', 'ratingChips', 'statusFilterBar', 'statusFilterChips', 'viewTitle', 'viewModeBtn', 'listWrap', 'pagerInfo', 'loadMoreBtn',
   'pagerBar', 'hoverStatusBar', 'albumView', 'lorasView', 'recipesView', 'analyticsView', 'folderTree', 'collectionList',
-  'sideStatusList', 'assetInspectorHost', 'compareModal', 'compareModalBox', 'shortcutsModal', 'shortcutsBody',
+  'assetInspectorHost', 'compareModal', 'compareModalBox', 'shortcutsModal', 'shortcutsBody',
   'shortcutsCloseBtn', 'saveRecipeBtn', 'remixBtn', 'copyWorkflowBtn', 'exportWorkflowBtn', 'cleanExportBtn',
   'findSimilarClusterBtn', 'compareCurrentBtn', 'viewWorkflowNodesBtn', 'batchFavAddBtn', 'batchFavRemoveBtn', 'batchStatusBtn', 'batchTagBtn', 'batchCollectionBtn',
   'batchCompareBtn', 'batchExportBtn', 'workspaceContent',
@@ -78,25 +78,31 @@ function createCard(file, index, onOpen, getThumbnailUrl, options = {}) {
   const img = h('img', { src: getThumbnailUrl(file), alt: file.name, loading: 'lazy' });
   card.appendChild(img);
 
-  if (file.status > 0 && STATUS_META[file.status]) {
-    card.appendChild(h('span', { class: 'status-bar-strip', style: `background:${STATUS_META[file.status].color}`, title: statusLabel(file.status) }));
-  }
+  // 状态直接做成醒目的彩色角标（悬停/聚焦显示对应处理方式），不再只靠细色条和小字
   const badges = h('div', { class: 'card-badges' });
-  if (file.rating > 0) badges.appendChild(h('span', { class: 'card-badge', text: `★${file.rating}` }));
-  else badges.appendChild(h('span'));
-  if (file.favorite) badges.appendChild(h('span', { class: 'card-badge fav', text: '♥' }));
+  const leftBadges = h('div', { class: 'card-badges-left' });
+  if (file.status > 0 && STATUS_META[file.status]) {
+    const meta = STATUS_META[file.status];
+    leftBadges.appendChild(h('span', {
+      class: 'card-status-badge', style: `background:${meta.color}`,
+      title: `${meta.label}：${meta.hint}`, text: meta.label,
+    }));
+  }
+  if (file.rating > 0) leftBadges.appendChild(h('span', { class: 'card-badge', text: `★${file.rating}` }));
+  badges.appendChild(leftBadges);
+  badges.appendChild(file.favorite ? h('span', { class: 'card-badge fav', title: '已收藏', text: '♥' }) : h('span'));
   card.appendChild(badges);
 
   const meta = h('div', { class: 'image-card-meta' });
   meta.appendChild(h('div', { class: 'image-card-name', text: file.name, title: file.name }));
   const dimText = file.width > 0 ? `${file.width}×${file.height}` : formatBytes(file.size);
-  meta.appendChild(h('div', { class: 'image-card-size', text: file.status > 0 ? `${dimText} · ${statusLabel(file.status)}` : dimText, style: 'font-size:12px;color:var(--muted);margin-top:2px;' }));
+  meta.appendChild(h('div', { class: 'image-card-size', text: dimText, style: 'font-size:12px;color:var(--muted);margin-top:2px;' }));
   card.appendChild(meta);
 
   card.addEventListener('mouseenter', () => {
     if (!elements.hoverStatusBar) return;
     const mp = file.width && file.height ? (file.width * file.height / 1000000).toFixed(2) + ' MP' : '';
-    const parts = [file.width ? `${file.width} × ${file.height}` : '', mp, formatBytes(file.size), file.rating ? `评分 ${file.rating}★` : '未评分', statusLabel(file.status)];
+    const parts = [file.width ? `${file.width} × ${file.height}` : '', mp, formatBytes(file.size), file.rating ? `评分 ${file.rating}★` : '未评分', file.status > 0 ? `${statusLabel(file.status)}（${statusHint(file.status)}）` : ''];
     elements.hoverStatusBar.textContent = parts.filter(Boolean).join('   ·   ');
     elements.hoverStatusBar.hidden = false;
   });

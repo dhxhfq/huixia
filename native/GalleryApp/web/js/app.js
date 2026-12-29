@@ -5,7 +5,7 @@ import { applyFavoriteFilter, initFilters, loadTagFilters } from './filters.js';
 import { batchMoveToRecycle, batchPurge, batchRestore, clearSelection, enterBatchModePreserve, exitBatchMode, initBatch, selectAllVisible, toggleBatchMode, toggleSelectAll, toggleSelection } from './batch.js';
 import { copyText, fitLightbox, initLightbox, moveSelection, moveToRecycle, openImage, purgeFile, restoreFile, toggleFavoriteForCurrent, zoomLightboxIn, zoomLightboxOut } from './lightbox.js';
 import { initSearchController, loadImages, clearAllFilters, addTagCondition, updatePagerUI, renderLoadedFiles, probeTotal, reloadImagesPreservingCount } from './search_controller.js';
-import { initSidebar, loadFolderTree, loadCollectionsList, renderSideStatusList, highlightSideNav } from './sidebar.js';
+import { initSidebar, loadFolderTree, loadCollectionsList, highlightSideNav } from './sidebar.js';
 import { initBatchExtra } from './batch_extra.js';
 import { initContextMenu } from './context_menu.js';
 import { initInspector } from './inspector.js';
@@ -22,7 +22,7 @@ import { initRefineModule } from './refine_ui.js';
 import { initDuplicatesModule, loadDuplicatesView } from './duplicates.js';
 
 const VIEW_TITLES = {
-  album: '全部图片', favorite: '♥ 收藏夹', status: '状态筛选', recycle: '回收站',
+  album: '全部图片', favorite: '收藏夹', recycle: '回收站',
   loras: 'LoRA 库', recipes: '配方与提示词库', analytics: '使用统计', duplicates: '重复与变体整理',
 };
 const viewLoaders = {};
@@ -92,36 +92,59 @@ function setFocusMode(active) {
 export function switchView(view, { keepFilters = false } = {}) {
   exitBatchMode();
   hideLightbox();
+  if (view === 'status') {
+    if (!keepFilters && !state.statuses.length) state.statuses = [1];
+    view = 'album';
+  }
   if (!keepFilters) {
+    // 切换主导航（全部图片 / 收藏夹）时清掉上一次留下的检索与筛选，避免「收藏夹里明明有收藏却空着」
     state.folder = ''; state.collectionId = null; state.collectionName = '';
     state.smartAlbumId = null; state.smartAlbumName = '';
-    if (view === 'album') { state.favoriteOnly = false; state.statuses = []; }
+    state.statuses = []; state.ratings = []; state.tagChips = [];
+    state.loraFilterId = ''; state.loraNameFilter = '';
+    state.archHashFilter = ''; state.promptHashFilter = '';
+    state.dateFrom = ''; state.dateTo = ''; state.minPixels = 0;
+    state.groupBy = '';
+    if (elements.q) elements.q.value = '';
+    if (elements.scope) elements.scope.value = 'all';
+    if (elements.tagType) elements.tagType.value = '';
+    if (elements.tagValue) elements.tagValue.value = '';
+    if (elements.loraType) elements.loraType.value = '';
+    if (elements.groupBySelect) elements.groupBySelect.value = '';
+    if (elements.dateFrom) elements.dateFrom.value = '';
+    if (elements.dateTo) elements.dateTo.value = '';
+    if (elements.minRes) elements.minRes.value = '0';
+    state.favoriteOnly = view === 'favorite';
+  } else if (view === 'favorite') {
+    state.favoriteOnly = true;
   }
-  state.favoriteOnly = view === 'favorite' ? true : (view === 'album' && !keepFilters ? false : state.favoriteOnly);
   setFavoriteOnly(state.favoriteOnly);
-  if (view === 'status' && !keepFilters && !state.statuses.length) state.statuses = [1];
   state.view = view;
   state.mode = view === 'recycle' ? 'recycle' : 'album';
-  state.groupBy = state.mode === 'recycle' ? '' : state.groupBy;
+  if (state.mode === 'recycle') state.groupBy = '';
   setGroupByLora(state.groupBy === 'lora');
 
   for (const [name, sec] of [['album', elements.albumView], ['loras', elements.lorasView], ['recipes', elements.recipesView], ['analytics', elements.analyticsView], ['duplicates', elements.duplicatesView]]) {
     if (!sec) continue;
-    sec.hidden = name === 'album' ? !(view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle') : name !== view;
+    sec.hidden = name === 'album' ? !(view === 'album' || view === 'favorite' || view === 'recycle') : name !== view;
   }
   if (elements.viewTitle) elements.viewTitle.textContent = VIEW_TITLES[view] || view;
-  const isGallerySection = view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle';
-  for (const el of document.querySelectorAll('.gallery-only-ctrl')) el.hidden = !isGallerySection;
+  const isGallerySection = view === 'album' || view === 'favorite' || view === 'recycle';
+  const isLibrarySection = view === 'album' || view === 'favorite';
+  // 搜索 / 排序 / 筛选 / 视图 / 同步仅在「全部图片」「收藏夹」出现；回收站只保留一个返回入口和回收站自己的操作条
+  for (const el of document.querySelectorAll('.gallery-only-ctrl')) el.hidden = !isLibrarySection;
+  if (elements.statusFilterBar) elements.statusFilterBar.hidden = !isLibrarySection;
   if (elements.stat) {
     elements.stat.hidden = !isGallerySection;
     if (!isGallerySection) elements.stat.textContent = '';
   }
-  if (!isGallerySection && elements.filterPanel) elements.filterPanel.hidden = true;
+  if (!isLibrarySection && elements.filterPanel) elements.filterPanel.hidden = true;
   setMode(state.mode);
+  refreshFilterWidgets();
   highlightSideNav();
   void loadFolderTree();
 
-  if (view === 'album' || view === 'favorite' || view === 'status' || view === 'recycle') {
+  if (view === 'album' || view === 'favorite' || view === 'recycle') {
     if (view === 'recycle') void refreshOriginMap();
     if (view !== 'recycle') void updateRecycleCount();
     void loadImages().then(() => updatePagerUI());
@@ -146,7 +169,7 @@ async function refreshImages() {
     await loadTagFilters();
     await loadFolderTree();
     await loadCollectionsList();
-    if (state.view === 'album' || state.view === 'favorite' || state.view === 'status') await loadImages();
+    if (state.view === 'album' || state.view === 'favorite') await loadImages();
     else if (viewLoaders[state.view]) await viewLoaders[state.view]();
     await updateRecycleCount();
     showToast(`已扫描同步：当前共 ${state.mode === 'recycle' ? state.files.length : state.total} 张`);
@@ -181,7 +204,7 @@ async function autoSyncNewImages() {
   autoSyncBusy = true;
   try {
     await updateImageData();
-    if (state.view !== 'album' && state.view !== 'favorite' && state.view !== 'status') return;
+    if (state.view !== 'album' && state.view !== 'favorite') return;
     if (state.groupBy) return; // 分组视图重算成本高，保留手动刷新
     const prevTotal = state.total;
     const loadedCount = state.files.length;
@@ -201,16 +224,17 @@ async function autoSyncNewImages() {
 }
 
 function refreshFilterWidgets() {
-  renderSideStatusList();
-  updateStatusHintBar(state.statuses, state.mode !== 'recycle');
-  // 评分与状态多选芯片高亮同步
+  const isLibrarySection = state.view === 'album' || state.view === 'favorite';
+  updateStatusHintBar(state.statuses, isLibrarySection && state.mode !== 'recycle');
+  // 评分与状态芯片高亮同步（状态快捷筛选在图片区顶部，筛选面板里不再重复一份）
   for (const btn of elements.ratingChips?.querySelectorAll('button[data-val]') || []) {
     const v = Number(btn.dataset.val);
     btn.setAttribute('aria-pressed', String(state.ratings.includes(v)));
   }
-  for (const btn of elements.statusChips?.querySelectorAll('button[data-val]') || []) {
-    const v = Number(btn.dataset.val);
-    btn.setAttribute('aria-pressed', String(state.statuses.includes(v)));
+  for (const btn of elements.statusFilterChips?.querySelectorAll('button[data-status]') || []) {
+    const v = Number(btn.dataset.status);
+    const active = v === 0 ? state.statuses.length === 0 : (state.statuses.length === 1 && state.statuses[0] === v);
+    btn.setAttribute('aria-pressed', String(active));
   }
   highlightSideNav();
 }
@@ -225,11 +249,27 @@ function buildRatingAndStatusChips() {
       on: { click: () => { const arr = state.ratings; state.ratings = arr.includes(ro.v) ? arr.filter((x) => x !== ro.v) : [...arr, ro.v]; refreshFilterWidgets(); void loadImages(); } },
     }));
   }
+  const statusHost = elements.statusFilterChips;
+  if (!statusHost) return;
+  statusHost.replaceChildren();
+  statusHost.appendChild(h('button', {
+    type: 'button', class: 'status-filter-chip', dataset: { status: '0' }, 'aria-pressed': 'true',
+    style: '--st-color:var(--accent);--st-bg:var(--accent-soft)',
+    title: '显示全部状态的图片（点击清空状态筛选）',
+    on: { click: () => { state.statuses = []; refreshFilterWidgets(); void loadImages(); } },
+  }, h('span', { class: 'status-dot', style: 'background:var(--muted)' }), '全部'));
   for (const s of STATUS_META.filter((x) => x.id > 0)) {
-    elements.statusChips?.appendChild(h('button', {
-      type: 'button', class: 'mini-chip', text: s.short, title: `${s.label}：${s.hint}`, dataset: { val: s.id }, 'aria-pressed': 'false',
-      on: { click: () => { const arr = state.statuses; state.statuses = arr.includes(s.id) ? arr.filter((x) => x !== s.id) : [...arr, s.id]; refreshFilterWidgets(); void loadImages(); } },
-    }));
+    statusHost.appendChild(h('button', {
+      type: 'button', class: 'status-filter-chip', dataset: { status: String(s.id) }, 'aria-pressed': 'false',
+      style: `--st-color:${s.color};--st-bg:${s.color}1a`,
+      title: `${s.label}：${s.hint}`,
+      on: {
+        click: () => {
+          state.statuses = (state.statuses.length === 1 && state.statuses[0] === s.id) ? [] : [s.id];
+          refreshFilterWidgets(); void loadImages();
+        },
+      },
+    }, h('span', { class: 'status-dot', style: `background:${s.color}` }), s.label));
   }
 }
 function statusNameShort(id) { return statusShort(id); }
@@ -277,7 +317,7 @@ function bindEvents() {
   initInspector({ onMetaChanged: () => { renderLoadedSoft(); } });
   initSettings({ afterBoundDirsChange: async () => { const dirs = await getScanDirs(); state.boundDirs = dirs; renderScopeOptions(dirs); await loadTagFilters(); }, renderComfySettings: mountComfySettings });
   initComfyUiModule();
-  initRefineModule({ switchView, loadImages, openImage, onRefineDone: () => { if (state.view === 'album' || state.view === 'favorite' || state.view === 'status') void autoSyncNewImages(); } });
+  initRefineModule({ switchView, loadImages, openImage, onRefineDone: () => { if (state.view === 'album' || state.view === 'favorite') void autoSyncNewImages(); } });
   registerViewLoader('duplicates', loadDuplicatesView);
   initDuplicatesModule({ switchView, loadImages, reloadDuplicates: () => { if (state.view === 'duplicates') void loadDuplicatesView(); } });
   initSidebar({ switchView, loadImages, openRefineTasks: () => { if (uiHooks.openRefineTasks) uiHooks.openRefineTasks(); } });
@@ -508,7 +548,6 @@ async function boot() {
   void loadTagFilters();
   void loadFolderTree();
   void loadCollectionsList();
-  renderSideStatusList();
   void updateRecycleCount();
 }
 

@@ -1,5 +1,5 @@
 import { getComfyStatus, saveComfySettings, prepareComfy, submitComfyQueue, getComfyJobs, exportWorkflowJson } from './api.js';
-import { h, clear } from './dom.js';
+import { h, clear, infoTip } from './dom.js';
 import { askConfirm, showToast } from './view.js';
 import { openCustomModal } from './modal.js';
 import { copyText } from './lightbox.js';
@@ -21,15 +21,17 @@ function textInput(value, type = 'text') {
 export async function mountComfySettings(container) {
   if (!container) return;
   clear(container);
-  container.appendChild(h('h4', { text: 'ComfyUI 出图服务', style: 'margin:16px 0 8px;' }));
-  const input = h('input', { class: 'comfy-input', type: 'text', placeholder: 'http://127.0.0.1:8188' });
-  const statusBox = h('div', { class: 'modal-note', style: 'margin:6px 0;', text: '正在检测连接…' });
+  const head = h('div', { class: 'settings-section-head', style: 'margin:10px 0 6px;' },
+    h('span', { text: 'ComfyUI 出图服务' }),
+    infoTip('仅配置绘匣访问哪个 ComfyUI 地址，不会修改 ComfyUI 的模型路径配置文件，也不会重启 ComfyUI。'));
+  const input = h('input', { class: 'comfy-input', type: 'text', placeholder: 'http://127.0.0.1:8188', 'aria-label': 'ComfyUI 地址' });
+  const statusBox = h('div', { class: 'settings-status', text: '正在检测连接…' });
   try {
     const st = await getComfyStatus();
     input.value = st.origin || 'http://127.0.0.1:8188';
     statusBox.textContent = st.online
-      ? `当前已连接：ComfyUI v${st.version}（队列运行 ${st.queue_running} / 等待 ${st.queue_pending}）`
-      : `当前连接失败：${st.error}`;
+      ? `连接成功：ComfyUI v${st.version}（运行 ${st.queue_running} / 等待 ${st.queue_pending}）`
+      : `未连接：${st.error}`;
   } catch (e) { statusBox.textContent = '状态读取失败：' + e.message; }
 
   const btn = h('button', {
@@ -40,14 +42,14 @@ export async function mountComfySettings(container) {
         try {
           const st = await saveComfySettings(input.value.trim());
           statusBox.textContent = st.online
-            ? `连接成功：ComfyUI v${st.version}，队列运行 ${st.queue_running} / 等待 ${st.queue_pending}。已保存地址 ${st.origin}`
-            : `地址已保存，但连接失败：${st.error}（请确认 ComfyUI 已启动）`;
+            ? `连接成功：ComfyUI v${st.version}（运行 ${st.queue_running} / 等待 ${st.queue_pending}）`
+            : `未连接：${st.error}（请确认 ComfyUI 已启动）`;
         } catch (e) { statusBox.textContent = '保存失败：' + e.message; }
       },
     },
   });
-  container.appendChild(h('p', { class: 'modal-note', text: '仅配置相册访问哪个 ComfyUI 地址，不会修改 ComfyUI 的模型路径配置文件，也不会重启 ComfyUI。' }));
-  container.appendChild(h('div', { style: 'display:flex;gap:8px;align-items:center;' }, input, btn));
+  container.appendChild(head);
+  container.appendChild(h('div', { class: 'settings-add-row' }, input, btn));
   container.appendChild(statusBox);
 }
 
