@@ -100,6 +100,19 @@ async function openFolder(file) {
   try { await openImageFolder(file.fullpath); } catch (error) { showToast(`打开文件夹失败：${error.message}`); }
 }
 
+// 标签、相册、导出等批量能力仍由批量操作条统一实现；右键只负责同步选择并触发对应入口，避免复制业务逻辑。
+function runBatchCommand(buttonId, targets) {
+  const btn = document.getElementById(buttonId);
+  if (!btn) { showToast('当前版本未提供该操作入口'); return; }
+  state.selectedPaths = new Set(targets.map((item) => item.fullpath));
+  if (!state.batchMode) enterBatchModePreserve();
+  else {
+    updateSelection(state.selectedPaths);
+    setBatchSelection(state.selectedPaths.size, state.files.length);
+  }
+  btn.click();
+}
+
 function buildItems(file, index, targets) {
   const multi = targets.length > 1;
   const inRecycle = state.mode === 'recycle';
@@ -124,7 +137,22 @@ function buildItems(file, index, targets) {
         action: () => applyStatus(targets, status.id),
       })),
     });
-    if (!multi) {
+
+    if (multi) {
+      items.push({ separator: true });
+      items.push({ label: '加标签…', action: () => runBatchCommand('batchTagBtn', targets) });
+      items.push({ label: '加入相册…', action: () => runBatchCommand('batchCollectionBtn', targets) });
+      if (targets.length === 2) {
+        items.push({ label: '对比这两张', action: () => runBatchCommand('batchCompareBtn', targets) });
+      }
+      items.push({ label: '干净导出…', action: () => runBatchCommand('batchExportBtn', targets) });
+      items.push({
+        label: '批量细化…',
+        disabled: targets.length > 50,
+        hint: targets.length > 50 ? '单次最多 50 张' : '',
+        action: () => runBatchCommand('batchRefineBtn', targets),
+      });
+    } else {
       items.push({
         label: '选中此图（进入多选）',
         action: () => {
@@ -144,10 +172,10 @@ function buildItems(file, index, targets) {
   }
   if (!multi) {
     items.push({ label: '打开', action: () => hooks.openImage(index) });
-    items.push({ label: '打开所在文件夹', action: () => openFolder(file) });
+    items.push({ label: '打开所在回收站目录', action: () => openFolder(file) });
+    items.push({ separator: true });
   }
-  items.push({ separator: true });
-  items.push({ label: multi ? `恢复原位置（${targets.length} 张）` : '恢复原位置', action: () => batchRestore(targets) });
+  items.push({ label: multi ? `恢复选中（${targets.length} 张）` : '恢复原位置', action: () => batchRestore(targets) });
   items.push({ label: multi ? `永久删除（${targets.length} 张）` : '永久删除', danger: true, action: () => batchPurge(targets) });
   return items;
 }

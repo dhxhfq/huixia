@@ -13,7 +13,6 @@ export function initSidebar(hooks) {
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
     if (!btn.dataset.view && !btn.dataset.action) continue;
     btn.addEventListener('click', () => {
-      if (btn.dataset.action === 'refine') { if (hOut.openRefineTasks) hOut.openRefineTasks(); return; }
       if (btn.dataset.view) hOut.switchView(btn.dataset.view);
     });
   }
@@ -30,7 +29,7 @@ export function initSidebar(hooks) {
 export function highlightSideNav() {
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
     const v = btn.dataset.view;
-    if (!v) continue; // 非视图入口（如「细化任务」动作按钮）不参与高亮
+    if (!v) continue;
     const active = v === state.view;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));

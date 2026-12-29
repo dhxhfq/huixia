@@ -137,10 +137,10 @@ try {
   })()`);
   if (!results.health?.hasBtn || !results.health.showsResult) throw new Error('health check UI failed: ' + JSON.stringify(results.health));
 
-  // 5. 细化任务弹窗：ComfyUI 实时队列只读面板
+  // 5. 细化任务页面：ComfyUI 实时队列只读面板
   results.queuePanel = await evalJs(`(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    document.querySelector('#sideNav [data-action="refine"]').click();
+    document.querySelector('#sideNav [data-view="refine"]').click();
     let panel = null;
     for (let i = 0; i < 40; i++) {
       await sleep(300);
@@ -148,7 +148,6 @@ try {
       if (panel) break;
     }
     const text = panel?.innerText || '';
-    document.getElementById('shortcutsCloseBtn').click();
     return { exists: !!panel, text: text.slice(0, 160) };
   })()`);
   if (!results.queuePanel?.exists || !/ComfyUI|实时队列|未连接/.test(results.queuePanel.text)) throw new Error('queue panel UI failed: ' + JSON.stringify(results.queuePanel));

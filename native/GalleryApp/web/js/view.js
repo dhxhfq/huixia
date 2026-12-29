@@ -5,18 +5,18 @@ const ids = [
   'lbImg', 'lbTitle', 'lbPath', 'lbPos', 'lbNeg', 'lbParams', 'toast', 'searchBtn', 'clearBtn', 'refreshBtn',
   'lbStage', 'lbZoomBar', 'lbZoomLabel', 'zoomOutBtn', 'zoomInBtn', 'zoomFitBtn', 'zoomActualBtn',
   'prevBtn', 'nextBtn', 'copyPosBtn', 'copyAllBtn', 'openBtn', 'folderBtn', 'recycleCount',
-  'recycleBar', 'statusHintBar', 'statusHintText', 'statusHintSwatch', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
+  'recycleTitleTip', 'statusHintBar', 'statusHintText', 'statusHintSwatch', 'albumActions', 'recycleActions', 'toRecycleBtn', 'restoreBtn', 'purgeBtn', 'favBtn', 'loraType',
   'favImageBtn', 'groupBtn', 'groupBySelect', 'confirmDialog', 'confirmTitle', 'confirmMessage', 'confirmCancelBtn',
   'confirmOkBtn', 'batchBtn', 'batchBar', 'batchStat', 'selectAllBtn', 'clearSelectionBtn', 'batchAlbumActions',
   'batchRecycleActions', 'batchRecycleBtn', 'batchRestoreBtn', 'batchPurgeBtn', 'batchBackBtn', 'backBtn',
-  'backAlbumBtn', 'filterPanel', 'filterToggleBtn', 'activeChips', 'sortSelect', 'dateFrom', 'dateTo', 'minRes',
+  'drillBackBtn', 'filterPanel', 'filterToggleBtn', 'activeChips', 'sortSelect', 'dateFrom', 'dateTo', 'minRes',
   'thumbSizeRange', 'ratingChips', 'statusFilterBar', 'statusFilterChips', 'viewTitle', 'viewModeBtn', 'listWrap', 'pagerInfo', 'loadMoreBtn',
   'pagerBar', 'hoverStatusBar', 'albumView', 'lorasView', 'recipesView', 'analyticsView', 'folderTree', 'collectionList',
   'assetInspectorHost', 'compareModal', 'compareModalBox', 'shortcutsModal', 'shortcutsBody',
   'shortcutsCloseBtn', 'saveRecipeBtn', 'remixBtn', 'copyWorkflowBtn', 'exportWorkflowBtn', 'cleanExportBtn',
   'findSimilarClusterBtn', 'compareCurrentBtn', 'viewWorkflowNodesBtn', 'batchFavAddBtn', 'batchFavRemoveBtn', 'batchStatusBtn', 'batchTagBtn', 'batchCollectionBtn',
   'batchCompareBtn', 'batchExportBtn', 'workspaceContent',
-  'refineBtn', 'lbLineage', 'refineBadge', 'duplicatesView', 'smartAlbumList', 'saveSmartBtn', 'batchRefineBtn',
+  'refineBtn', 'lbLineage', 'refineBadge', 'duplicatesView', 'refineView', 'smartAlbumList', 'saveSmartBtn', 'batchRefineBtn',
 ];
 
 export const elements = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -95,8 +95,8 @@ function createCard(file, index, onOpen, getThumbnailUrl, options = {}) {
 
   const meta = h('div', { class: 'image-card-meta' });
   meta.appendChild(h('div', { class: 'image-card-name', text: file.name, title: file.name }));
-  const dimText = file.width > 0 ? `${file.width}×${file.height}` : formatBytes(file.size);
-  meta.appendChild(h('div', { class: 'image-card-size', text: dimText, style: 'font-size:12px;color:var(--muted);margin-top:2px;' }));
+  const dimText = file.width > 0 ? `${file.width}×${file.height}` : (file.size > 0 ? formatBytes(file.size) : '');
+  if (dimText) meta.appendChild(h('div', { class: 'image-card-size', text: dimText, style: 'font-size:12px;color:var(--muted);margin-top:2px;' }));
   card.appendChild(meta);
 
   card.addEventListener('mouseenter', () => {
@@ -339,10 +339,10 @@ export function renderScopeOptions(dirs) {
 
 export function setMode(mode) {
   const isRecycle = mode === 'recycle';
-  if (elements.recycleBar) elements.recycleBar.hidden = !isRecycle;
+  if (elements.recycleTitleTip) elements.recycleTitleTip.hidden = !isRecycle;
   if (elements.albumActions) elements.albumActions.hidden = isRecycle;
   if (elements.recycleActions) elements.recycleActions.hidden = !isRecycle;
-  if (elements.backAlbumBtn) elements.backAlbumBtn.hidden = !isRecycle;
+  if (elements.batchBar) elements.batchBar.classList.toggle('is-recycle-dock', isRecycle);
 }
 
 export function setRecycleCount(count) { if (elements.recycleCount) elements.recycleCount.textContent = String(count); }
@@ -351,26 +351,29 @@ export function setBatchMode(active, mode = 'album') {
   elements.batchBtn.setAttribute('aria-pressed', String(active));
   elements.batchBtn.textContent = active ? '退出批量' : '批量选择';
   elements.batchBar.hidden = !active;
+  elements.batchBar.classList.toggle('is-recycle-dock', mode === 'recycle');
   elements.batchAlbumActions.hidden = mode === 'recycle';
   elements.batchRecycleActions.hidden = mode !== 'recycle';
+  if (elements.batchBackBtn) elements.batchBackBtn.hidden = mode === 'recycle';
 }
 
 export function setBatchSelection(count, total, busy = false, loadedCount = total) {
-  elements.batchStat.textContent = `已选 ${count} 张（已加载 ${loadedCount}）`;
+  elements.batchStat.textContent = `已选 ${count} 张`;
+  elements.batchStat.title = `当前已加载 ${loadedCount} 张`;
   const none = count === 0;
   elements.batchRecycleBtn.disabled = busy || none;
   elements.batchRestoreBtn.disabled = busy || none;
   elements.batchPurgeBtn.disabled = busy || none;
-  for (const btn of [elements.batchFavAddBtn, elements.batchFavRemoveBtn, elements.batchStatusBtn, elements.batchTagBtn, elements.batchCollectionBtn, elements.batchExportBtn]) {
+  for (const btn of [elements.batchFavAddBtn, elements.batchFavRemoveBtn, elements.batchStatusBtn, elements.batchTagBtn, elements.batchCollectionBtn, elements.batchExportBtn, elements.batchRefineBtn]) {
     if (btn) btn.disabled = busy || none;
   }
   if (elements.batchCompareBtn) elements.batchCompareBtn.disabled = busy || count !== 2;
-  elements.batchRecycleBtn.textContent = `移到回收站（${count}）`;
-  elements.batchRestoreBtn.textContent = `恢复原位置（${count}）`;
-  elements.batchPurgeBtn.textContent = `永久删除（${count}）`;
-  elements.selectAllBtn.textContent = count > 0 && count >= loadedCount ? '已全选已加载' : '全选已加载';
+  elements.batchRecycleBtn.textContent = count ? `移到回收站（${count}）` : '移到回收站';
+  elements.batchRestoreBtn.textContent = '恢复选中';
+  elements.batchPurgeBtn.textContent = '删除选中';
+  elements.selectAllBtn.textContent = count > 0 && count >= loadedCount ? '已全部选中' : '全部选中';
   elements.selectAllBtn.disabled = busy || loadedCount === 0 || count >= loadedCount;
-  elements.clearSelectionBtn.disabled = busy || none;
+  elements.clearSelectionBtn.disabled = busy;
   elements.batchBackBtn.disabled = busy;
 }
 

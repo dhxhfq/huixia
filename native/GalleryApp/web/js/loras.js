@@ -1,5 +1,5 @@
 import { getLoras, getLoraHeader, saveLoraMeta, thumbnailUrl } from './api.js';
-import { h, clear } from './dom.js';
+import { h, clear, infoTip } from './dom.js';
 import { elements, showToast } from './view.js';
 import { showFormModal, openCustomModal } from './modal.js';
 import { copyText } from './lightbox.js';
@@ -46,8 +46,8 @@ function renderToolbarAndCards(host) {
 
   host.appendChild(h('div', { class: 'module-toolbar' },
     searchInput, modeSel,
-    h('button', { class: 'button', text: '↻ 重新扫描 LoRA', on: { click: () => void loadLorasView() } }),
-    h('span', { class: 'form-help', text: '封面自动取库内代表图；编辑的别名/触发词/备注只存在本地管理库，不修改权重文件。' })));
+    h('button', { class: 'button', text: '↻ 重新扫描', on: { click: () => void loadLorasView() } }),
+    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。')));
 
   const gridHost = h('div', { class: 'module-grid' });
   host.appendChild(gridHost);
@@ -73,41 +73,47 @@ function renderCardsOnly(gridHost) {
     return;
   }
   for (const it of list) {
-    const card = h('div', { class: 'module-card' });
+    const card = h('article', { class: 'module-card lora-card' });
     if (it.cover_path) {
       card.appendChild(h('img', { class: 'module-card-cover', src: thumbnailUrl({ fullpath: it.cover_path, date: '' }, 420), loading: 'lazy', alt: it.title }));
     } else {
-      card.appendChild(h('div', { class: 'module-card-cover', style: 'display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;', text: '暂无封面（库内还没有使用它的图片）' }));
+      card.appendChild(h('div', { class: 'module-card-cover is-empty', text: '暂无本地代表图' }));
     }
 
     const body = h('div', { class: 'module-card-body' });
-    const badges = h('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;' },
-      h('span', { class: it.local_exists ? 'badge ok' : 'badge warn', text: it.local_exists ? `本地权重已有 (${it.size_mb}MB)` : '本地缺权重文件' }),
-      h('span', { class: 'badge', text: `库内 ${it.usage_count} 张图` }),
-      it.favorite ? h('span', { class: 'badge ok', text: '♥ 已收藏' }) : null);
-    body.appendChild(badges);
-    body.appendChild(h('div', { class: 'module-card-title', text: it.title, title: it.key }));
+    body.appendChild(h('div', { class: 'module-card-badges' },
+      h('span', { class: it.local_exists ? 'badge ok' : 'badge warn', text: it.local_exists ? `权重 ${it.size_mb}MB` : '缺权重文件' }),
+      h('span', { class: 'badge info', text: `${it.usage_count} 张用图` }),
+      it.favorite ? h('span', { class: 'badge ai', text: '♥ 收藏' }) : null));
+    body.appendChild(h('h3', { class: 'module-card-title', text: it.title }));
 
-    const metaLines = [];
-    if (it.alias) metaLines.push(`原名：${it.key}`);
-    if (it.file_name) metaLines.push(`权重文件：${it.file_name}`);
-    if (it.header_version) metaLines.push(`版本：${it.header_version}`);
-    if (it.header_note) metaLines.push(`权重说明：${it.header_note}`);
-    if (it.trigger_words) metaLines.push(`触发词：${it.trigger_words}`);
-    if (it.notes) metaLines.push(`备注：${it.notes}`);
-    body.appendChild(h('div', { class: 'module-card-meta', text: metaLines.slice(0, 5).join('\n') || '可点击「编辑」添加触发词与个人备注' }));
+    const summary = it.notes
+      || (it.trigger_words ? `触发词：${it.trigger_words}` : '')
+      || it.header_note
+      || '暂无使用备注，可在编辑中补充触发词与心得。';
+    body.appendChild(h('p', { class: 'module-card-desc', text: summary }));
 
-    const actions = h('div', { class: 'module-card-actions' });
+    const actions = h('div', { class: 'module-card-actions lora-actions' });
     actions.appendChild(h('button', {
-      class: 'button', text: '查看用它的图', disabled: it.usage_count === 0,
-      title: it.usage_count ? '在图库中筛选使用这个 LoRA 的图片' : '库内暂无使用记录',
+      class: 'button', text: '查看用图', disabled: it.usage_count === 0,
+      'aria-label': it.usage_count ? `查看使用 ${it.title} 的图片` : '库内暂无使用记录',
       on: { click: () => hooks.onOpenLoraImages(it.key) },
     }));
     actions.appendChild(h('button', { class: 'button', text: '编辑卡片', on: { click: () => void editLoraCard(it) } }));
-    if (it.local_exists) {
-      actions.appendChild(h('button', { class: 'button', text: '权重说明信息', on: { click: () => void showHeaderMeta(it) } }));
-      actions.appendChild(h('button', { class: 'button', text: '复制权重文件名', title: '复制 ComfyUI LoraLoader 使用的 .safetensors 文件名', on: { click: () => void copyText(it.file_name, '权重文件名') } }));
-    }
+    actions.appendChild(h('button', {
+      class: 'button',
+      text: '权重详情',
+      disabled: !it.local_exists,
+      'aria-label': it.local_exists ? '读取本地权重文件头信息' : '未找到本地权重文件，无法读取文件头',
+      on: { click: () => void showHeaderMeta(it) },
+    }));
+    actions.appendChild(h('button', {
+      class: 'button',
+      text: '复制文件名',
+      disabled: !it.file_name,
+      'aria-label': it.file_name ? '复制 ComfyUI 使用的权重文件名' : '暂无权重文件名',
+      on: { click: () => void copyText(it.file_name, '权重文件名') },
+    }));
     body.appendChild(actions);
     card.appendChild(body);
     gridHost.appendChild(card);

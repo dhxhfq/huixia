@@ -24,7 +24,7 @@
           <button class="nav-item" data-view="duplicates" aria-pressed="false"><span>重复与变体</span></button>
           <button class="nav-item" data-view="loras" aria-pressed="false"><span>LoRA 库</span></button>
           <button class="nav-item" data-view="recipes" aria-pressed="false"><span>配方与提示词</span></button>
-          <button class="nav-item" data-action="refine" aria-pressed="false" title="查看 ComfyUI 细化（重绘/放大）任务"><span>细化任务</span><span class="nav-badge" id="refineBadge" hidden>0</span></button>
+          <button class="nav-item" data-view="refine" aria-pressed="false"><span>细化任务</span><span class="nav-badge" id="refineBadge" hidden>0</span></button>
           <button class="nav-item" data-view="analytics" aria-pressed="false"><span>使用统计</span></button>
           <button class="nav-item" data-view="recycle" aria-pressed="false"><span>回收站</span><span class="nav-badge" id="recycleCount">0</span></button>
         </nav>
@@ -61,9 +61,15 @@
         <header class="toolbar topbar" id="topbar">
           <div class="topbar-row">
             <div class="topbar-head">
+              <button class="circle-back-btn" id="drillBackBtn" type="button" hidden aria-label="返回上一级" title="返回上一级（Esc）">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
               <h2 class="view-title" id="viewTitle">全部图片</h2>
               <span class="stat-chip" id="stat" role="status" aria-live="polite">正在加载…</span>
-              <button class="button" id="backAlbumBtn" hidden title="返回全部图片（Esc）">← 返回全部图片</button>
+              <span class="info-tip title-info-tip" id="recycleTitleTip" tabindex="0" role="note" hidden
+                data-tip="回收站中的图片可恢复到原位置；永久删除仅对回收站文件开放，且需要二次确认。"></span>
             </div>
             <span class="toolbar-spacer gallery-only-ctrl"></span>
             <div class="search-box gallery-only-ctrl">
@@ -157,9 +163,6 @@
 
           <div class="active-chips" id="activeChips"></div>
           <div class="error-banner" id="err" role="alert" hidden></div>
-          <div class="recycle-bar" id="recycleBar" hidden>
-            <span>回收站：文件已从相册移出，可恢复原位置；永久删除不可恢复，需二次确认。</span>
-          </div>
 
           <div class="status-hint-bar" id="statusHintBar" hidden>
             <span class="status-swatch" id="statusHintSwatch" style="margin-right:0;"></span>
@@ -168,8 +171,8 @@
 
           <div class="batch-bar" id="batchBar" hidden>
             <span class="batch-stat" id="batchStat" role="status" aria-live="polite">已选 0 张</span>
-            <button class="button" id="selectAllBtn">全选已加载</button>
-            <button class="button" id="clearSelectionBtn">取消选择</button>
+            <button class="button" id="selectAllBtn">全部选中</button>
+            <button class="button" id="clearSelectionBtn">取消选中</button>
             <span class="toolbar-spacer"></span>
             <span id="batchAlbumActions" class="batch-actions">
               <button class="button" id="batchFavAddBtn">加入收藏</button>
@@ -183,10 +186,10 @@
               <button class="button button-danger" id="batchRecycleBtn" disabled>移到回收站（0）</button>
             </span>
             <span id="batchRecycleActions" class="batch-actions" hidden>
-              <button class="button" id="batchRestoreBtn" disabled>恢复原位置（0）</button>
-              <button class="button button-danger" id="batchPurgeBtn" disabled>永久删除（0）</button>
+              <button class="button" id="batchRestoreBtn" disabled>恢复选中</button>
+              <button class="button button-danger" id="batchPurgeBtn" disabled>删除选中</button>
             </span>
-            <button class="button" id="batchBackBtn">退出批量</button>
+            <button class="button" id="batchBackBtn">退出选择</button>
           </div>
         </header>
 
@@ -204,6 +207,7 @@
           <section id="recipesView" class="view-section" hidden></section>
           <section id="analyticsView" class="view-section" hidden></section>
           <section id="duplicatesView" class="view-section" hidden></section>
+          <section id="refineView" class="view-section" hidden></section>
         </main>
       </div>
     </div>
@@ -228,7 +232,7 @@
       <aside class="detail-panel">
         <div class="detail-scroll">
           <div class="lb-topbar">
-            <button class="lb-back-btn" id="backBtn" type="button">← 返回上一级</button>
+            <button class="lb-back-btn" id="backBtn" type="button" aria-label="返回上一级" title="返回上一级（Esc）">←</button>
           </div>
           <h2 id="lbTitle">—</h2>
           <div class="detail-path" id="lbPath">—</div>

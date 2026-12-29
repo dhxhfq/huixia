@@ -159,19 +159,21 @@ results.favoriteView = await evalJs(`(async () => {
   return { favPath, favCount: paths.length, hasPath: paths.includes(favPath), hasHeart: Boolean(hit), allActive, title };
 })()`);
 
-// 回收站：顶部只留一个返回入口，搜索/排序/筛选/列表/同步全部隐藏，黄色提示条里不再有重复返回按钮
+// 回收站：一级导航不显示返回按钮；警示收进问号提示，搜索/排序/筛选等图库控件隐藏。
 results.recycleLayout = await evalJs(`(async () => {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   document.querySelector('#sideNav [data-view="recycle"]').click();
   await sleep(800);
   const visible = (el) => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0);
-  const backButtons = [...document.querySelectorAll('#topbar button, #recycleBar button')].filter(visible).map((el) => el.id || el.textContent.trim());
+  const topButtons = [...document.querySelectorAll('#topbar button')].filter(visible).map((el) => el.id || el.textContent.trim());
   const galleryCtrlVisible = [...document.querySelectorAll('.gallery-only-ctrl')].filter(visible).map((el) => el.id || el.className);
   const title = document.getElementById('viewTitle').textContent;
-  const barText = document.getElementById('recycleBar')?.textContent || '';
-  document.getElementById('backAlbumBtn')?.click();
+  const tipVisible = visible(document.getElementById('recycleTitleTip'));
+  const oldBarExists = Boolean(document.getElementById('recycleBar'));
+  const oldBackExists = Boolean(document.getElementById('backAlbumBtn'));
+  document.querySelector('#sideNav [data-view="album"]').click();
   await sleep(700);
-  return { title, backButtons, galleryCtrlVisible, barText, backToTitle: document.getElementById('viewTitle').textContent };
+  return { title, topButtons, galleryCtrlVisible, tipVisible, oldBarExists, oldBackExists, backToTitle: document.getElementById('viewTitle').textContent };
 })()`);
 
 // 专注模式 Q 开关、快捷键面板 ? 打开关闭、Esc 逐级返回
@@ -206,7 +208,8 @@ if (statusBad) jsErrors.push('statusSimplify: ' + JSON.stringify(ss));
 const fv = results.favoriteView || {};
 if (!fv.hasPath || fv.favCount < 1 || !fv.hasHeart || fv.allActive !== 'true' || fv.title !== '收藏夹') jsErrors.push('favoriteView: ' + JSON.stringify(fv));
 const rl = results.recycleLayout || {};
-if (rl.title !== '回收站' || !Array.isArray(rl.backButtons) || rl.backButtons.length !== 1 || rl.backButtons[0] !== 'backAlbumBtn'
+if (rl.title !== '回收站' || !Array.isArray(rl.topButtons) || rl.topButtons.length !== 0
+  || !rl.tipVisible || rl.oldBarExists || rl.oldBackExists
   || !Array.isArray(rl.galleryCtrlVisible) || rl.galleryCtrlVisible.length !== 0 || rl.backToTitle !== '全部图片') {
   jsErrors.push('recycleLayout: ' + JSON.stringify(rl));
 }

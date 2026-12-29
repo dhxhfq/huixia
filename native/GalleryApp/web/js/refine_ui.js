@@ -14,13 +14,15 @@ const MODE_LABELS = { img2img: '轻量重绘', upscale: '模型放大' };
 
 let hooks = { switchView: null, loadImages: null, openImage: null };
 let pollBusy = false;
+let pageTimer = null;
+let pageBusy = false;
 let lineageToken = 0;
 let refineToastEl = null;
 
 export function initRefineModule(nextHooks) {
   hooks = { ...hooks, ...nextHooks };
   uiHooks.openRefineDialog = (payload) => void openRefineDialog(payload || {});
-  uiHooks.openRefineTasks = () => openRefineTasksDialog();
+  uiHooks.openRefineTasks = () => openRefineTasksPage();
   elements.refineBtn?.addEventListener('click', () => {
     const f = state.files[state.activeIndex];
     if (!f) { showToast('请先打开一张图片'); return; }
@@ -103,7 +105,7 @@ function notifyJobDone(job) {
   }
   el.appendChild(h('button', {
     class: 'button', style: 'font-size:12px;padding:3px 10px;white-space:nowrap;', text: '任务列表',
-    on: { click: () => { el.remove(); refineToastEl = null; openRefineTasksDialog(); } },
+    on: { click: () => { el.remove(); refineToastEl = null; void openRefineTasksPage(); } },
   }));
   document.body.appendChild(el);
   refineToastEl = el;
@@ -134,58 +136,105 @@ async function locateResult(job) {
 }
 
 // ---------------------------------------------------------------------------
-// 任务中心弹窗
+// 细化任务一级页面
 // ---------------------------------------------------------------------------
-function openRefineTasksDialog() {
-  openCustomModal('细化任务', (box) => {
-    const head = h('div', { style: 'display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px;' },
-      h('button', { class: 'button', text: '刷新', on: { click: () => void refresh() } }));
-    const queueHost = h('div', { id: 'refineQueueHost' });
-    const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
-    box.appendChild(head);
-    box.appendChild(queueHost);
-    box.appendChild(listBox);
+async function openRefineTasksPage() {
+  if (hooks.switchView) {
+    hooks.switchView('refine');
+    return;
+  }
+  await loadRefineView();
+}
 
-    let timer = null;
-    let busy = false;
-    async function refresh() {
-      if (!listBox.isConnected) { if (timer) clearInterval(timer); timer = null; return; }
-      if (busy) return;
-      busy = true;
-      try {
-        const data = await getRefineJobs(30);
-        updateBadge(data);
-        renderJobs(listBox, data.jobs || [], () => void refresh());
-      } catch (e) {
+function stopPageTimer() {
+  if (pageTimer) { clearInterval(pageTimer); pageTimer = null; }
+}
+
+export async function loadRefineView() {
+  const host = document.getElementById('refineView');
+  if (!host) return;
+  stopPageTimer();
+  clear(host);
+
+  const runningKpi = h('div', { class: 'refine-kpi is-running' }, h('div', { class: 'refine-kpi-label', text: '运行中' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiRunning', text: '—' }));
+  const waitingKpi = h('div', { class: 'refine-kpi is-waiting' }, h('div', { class: 'refine-kpi-label', text: '等待中' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiWaiting', text: '—' }));
+  const doneKpi = h('div', { class: 'refine-kpi is-ok' }, h('div', { class: 'refine-kpi-label', text: '最近完成' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiDone', text: '—' }));
+  const comfyKpi = h('div', { class: 'refine-kpi' }, h('div', { class: 'refine-kpi-label', text: 'ComfyUI / 内存' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiComfy', style: 'font-size:16px;line-height:1.5;', text: '检测中' }));
+  const queueHost = h('div', { id: 'refineQueueHost' });
+  const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
+
+  host.appendChild(h('div', { class: 'refine-page' },
+    h('div', { class: 'refine-page-head' },
+      h('div', null,
+        h('h2', { text: '细化任务' }),
+        h('p', { class: 'refine-page-sub', text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' })),
+      h('button', { class: 'button', text: '刷新', on: { click: () => void refreshPage() } })),
+    h('div', { class: 'refine-kpi-grid' }, runningKpi, waitingKpi, doneKpi, comfyKpi),
+    h('section', { class: 'refine-panel' },
+      h('div', { class: 'refine-panel-head' }, h('div', { class: 'refine-panel-title', text: 'ComfyUI 实时队列' })),
+      queueHost),
+    h('section', { class: 'refine-panel' },
+      h('div', { class: 'refine-panel-head' }, h('div', { class: 'refine-panel-title', text: '任务记录' })),
+      listBox)));
+
+  await refreshPage();
+  pageTimer = setInterval(() => {
+    if (!host.isConnected || host.hidden || document.visibilityState !== 'visible') { stopPageTimer(); return; }
+    void refreshPage();
+  }, 2500);
+}
+
+async function refreshPage() {
+  if (pageBusy) return;
+  const listBox = document.getElementById('refineJobsList');
+  const queueHost = document.getElementById('refineQueueHost');
+  if (!listBox || !queueHost) { stopPageTimer(); return; }
+  pageBusy = true;
+  try {
+    const [jobsData] = await Promise.all([
+      getRefineJobs(30).catch((e) => {
         if (!listBox.childElementCount) {
           clear(listBox);
           listBox.appendChild(h('div', { class: 'module-card-meta', text: '读取任务失败：' + errText(e) }));
         }
-      } finally { busy = false; }
-    }
-    void refreshQueuePanel(queueHost);
-    timer = setInterval(() => { void refresh(); void refreshQueuePanel(queueHost); }, 2500);
-    void refresh();
-  }, '关闭', true, '任务由绘匣后台跟踪（约 2.5 秒刷新）：结果图会自动回流图库并记录血缘，可直接查看或与原图对比。');
+        return { jobs: [] };
+      }),
+      refreshQueuePanel(queueHost).catch(() => {}),
+    ]);
+    const jobs = jobsData.jobs || [];
+    updateBadge(jobsData);
+    updateJobKpis(jobs);
+    renderJobs(listBox, jobs, () => void refreshPage());
+  } finally { pageBusy = false; }
+}
+
+function updateJobKpis(jobs) {
+  const running = jobs.filter((j) => j.status === 'running').length;
+  const queued = jobs.filter((j) => j.status === 'queued').length;
+  const done = jobs.filter((j) => j.status === 'success').length;
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  setText('refineKpiRunning', String(running));
+  setText('refineKpiWaiting', String(queued));
+  setText('refineKpiDone', String(done));
 }
 
 function renderJobs(box, jobs, onChanged) {
   clear(box);
   if (!jobs.length) {
-    box.appendChild(h('div', { class: 'module-card-meta', style: 'display:flex;align-items:center;gap:6px;' },
-      h('span', { text: '暂无细化任务' }),
-      infoTip('在灯箱打开一张图片，点「细化 / 放大」即可发起。')));
+    box.appendChild(h('div', { class: 'refine-empty-state' },
+      h('strong', { text: '暂无细化任务' }),
+      h('span', { text: '在图库打开一张图片，选择「细化 / 放大」即可发起；批量选择后也可一次提交多张。' }),
+      hooks.switchView ? h('button', { class: 'button button-primary', text: '去全部图片选择', on: { click: () => hooks.switchView('album') } }) : null));
     return;
   }
   for (const job of jobs) box.appendChild(buildJobCard(job, onChanged));
 }
 
 function buildJobCard(job, onChanged) {
-  const card = h('div', { class: 'refine-job', dataset: { jobId: String(job.id) } });
-  const statusCls = job.status === 'success' ? 'ok' : (ACTIVE.has(job.status) ? '' : 'warn');
+  const card = h('article', { class: 'refine-job lift-card', dataset: { jobId: String(job.id) } });
   card.appendChild(h('div', { class: 'refine-job-head' },
     h('strong', { text: `#${job.id}` }),
-    h('span', { class: `badge ${statusCls}`, text: STATUS_LABELS[job.status] || job.status }),
+    h('span', { class: `badge refine-job-status is-${job.status}`, text: STATUS_LABELS[job.status] || job.status }),
     h('span', { text: job.mode_label || MODE_LABELS[job.mode] || job.mode }),
     h('span', { style: 'color:var(--muted);font-size:12px;', text: formatTime(job.created_at) })));
   card.appendChild(h('div', { style: 'margin-top:3px;', text: `源图：${job.source_name}` }));
@@ -273,17 +322,30 @@ async function refreshQueuePanel(host) {
   let data = null;
   try { data = await getRefineQueueDetail(); } catch (e) { data = { online: false, error: errText(e), running: [], pending: [] }; }
   if (!host.isConnected) return;
+  const setKpi = (id, text, title = '') => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    if (title) el.title = title;
+  };
   clear(host);
   const panel = h('div', { class: 'refine-queue-panel', id: 'refineQueuePanel' });
   if (!data.online) {
-    panel.appendChild(h('div', { class: 'refine-queue-head' }, h('span', { class: 'badge warn', text: 'ComfyUI 未连接' }), h('span', { class: 'module-card-meta', text: data.error || '' })));
+    setKpi('refineKpiRunning', '—');
+    setKpi('refineKpiWaiting', '—');
+    setKpi('refineKpiComfy', '未连接', data.error || '');
+    panel.appendChild(h('div', { class: 'refine-queue-head' }, h('span', { class: 'badge warn', text: 'ComfyUI 未连接' }), h('span', { class: 'module-card-meta', text: data.error || '请确认 ComfyUI 已启动；不会修改 ComfyUI 配置。' })));
     host.appendChild(panel);
     return;
   }
+  const runningCount = Number(data.running_count ?? (data.running || []).length ?? 0);
+  const pendingCount = Number(data.pending_count ?? (data.pending || []).length ?? 0);
+  setKpi('refineKpiRunning', String(runningCount));
+  setKpi('refineKpiWaiting', String(pendingCount));
+  setKpi('refineKpiComfy', typeof data.ram_free_gb === 'number' ? `${data.ram_free_gb} GB` : '在线', `${data.origin || ''}${data.version ? ` v${data.version}` : ''}`);
   panel.appendChild(h('div', { class: 'refine-queue-head' },
-    h('span', { class: 'badge ok', text: 'ComfyUI 实时队列（只读）' }),
-    h('span', { text: `运行中 ${data.running_count ?? 0} · 等待 ${data.pending_count ?? 0}` }),
-    h('span', { class: 'module-card-meta', text: `${data.origin || ''}${data.version ? ' v' + data.version : ''}${typeof data.ram_free_gb === 'number' ? ` · 可用内存 ${data.ram_free_gb} GB` : ''}` })));
+    h('span', { class: 'badge ok', text: '实时队列只读' }),
+    h('span', { class: 'module-card-meta', text: `${data.origin || ''}${data.version ? ' · v' + data.version : ''}` })));
   const describe = (item, stateText) => {
     const ours = Boolean(item.is_our_job);
     const label = ours
@@ -359,7 +421,7 @@ async function openBatchRefineDialog() {
     const resultHost = h('div', { class: 'batch-refine-result' });
     const startBtn = h('button', { class: 'button button-primary', text: `开始预检并提交 ${files.length} 张`, on: { click: () => void run() } });
     box.appendChild(h('div', { style: 'display:flex;gap:8px;margin:10px 0 4px;flex-wrap:wrap;' }, startBtn,
-      h('button', { class: 'button', text: '查看任务列表', on: { click: () => { closeShortcutsModal(); openRefineTasksDialog(); } } })));
+      h('button', { class: 'button', text: '查看任务页', on: { click: () => { closeShortcutsModal(); void openRefineTasksPage(); } } })));
     box.appendChild(resultHost);
 
     async function run() {

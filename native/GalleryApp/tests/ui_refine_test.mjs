@@ -40,25 +40,34 @@ const results = {};
 const failed = [];
 
 try {
-  // 1. 侧栏「细化任务」入口 → 任务中心弹窗
+  // 1. 侧栏「细化任务」入口 → 一级任务页面
   results.sidebarEntry = await evalJs(`(async () => {
-    const btn = document.querySelector('#sideNav [data-action="refine"]');
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const btn = document.querySelector('#sideNav [data-view="refine"]');
     if (!btn) return { exists: false };
     btn.click();
-    await new Promise(r => setTimeout(r, 700));
-    const modal = document.getElementById('shortcutsModal');
-    const title = modal.querySelector('h3')?.textContent || '';
+    for (let i = 0; i < 30; i++) {
+      await sleep(120);
+      if (document.getElementById('refineJobsList') && document.getElementById('refineQueuePanel')) break;
+    }
+    const page = document.getElementById('refineView');
     const listBox = document.getElementById('refineJobsList');
-    const hasList = Boolean(listBox);
-    const listText = (listBox?.innerText || '').slice(0, 120);
-    const open = !modal.hidden;
-    document.getElementById('shortcutsCloseBtn').click();
-    return { exists: true, open, title, hasList, listText, closed: modal.hidden };
+    const queuePanel = document.getElementById('refineQueuePanel');
+    return {
+      exists: true,
+      open: Boolean(page && !page.hidden),
+      title: document.getElementById('viewTitle')?.textContent || '',
+      hasList: Boolean(listBox),
+      hasQueue: Boolean(queuePanel),
+      listText: (listBox?.innerText || '').slice(0, 120),
+      kpiCount: document.querySelectorAll('#refineView .refine-kpi').length,
+    };
   })()`);
 
   // 2. 灯箱「细化 / 放大」按钮 → 细化参数弹窗（离线/在线两种状态都只检查结构，绝不点提交）
   results.lightboxDialog = await evalJs(`(async () => {
-    await new Promise(r => setTimeout(r, 400));
+    document.querySelector('#sideNav [data-view="album"]').click();
+    await new Promise(r => setTimeout(r, 800));
     const cards = Array.from(document.querySelectorAll('#grid [data-fullpath]'));
     if (!cards.length) return { noCards: true };
     const card = cards[0];
@@ -138,9 +147,10 @@ try {
   // ---- 断言 ----
   const s = results.sidebarEntry || {};
   if (!s.exists) failed.push('侧栏缺少细化任务入口');
-  if (!s.open || s.title !== '细化任务') failed.push('任务中心弹窗未打开或标题异常: ' + JSON.stringify(s));
-  if (!s.hasList) failed.push('任务中心缺少 #refineJobsList');
-  if (!s.closed) failed.push('任务中心未能关闭');
+  if (!s.open || s.title !== '细化任务') failed.push('细化任务页面未打开或标题异常: ' + JSON.stringify(s));
+  if (!s.hasList) failed.push('任务页缺少 #refineJobsList');
+  if (!s.hasQueue) failed.push('任务页缺少 #refineQueuePanel');
+  if (s.kpiCount !== 4) failed.push('任务页应有 4 个状态概览卡: ' + JSON.stringify(s));
 
   const d = results.lightboxDialog || {};
   if (!d.visible) failed.push('灯箱未显示「细化 / 放大」按钮');

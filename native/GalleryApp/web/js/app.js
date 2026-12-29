@@ -18,15 +18,37 @@ import { initRecipeModule, loadRecipesView, saveCurrentImageAsRecipe } from './r
 import { initCompareModule } from './compare.js';
 import { initWorkflowUiModule } from './workflow_ui.js';
 import { initComfyUiModule, mountComfySettings } from './comfy_ui.js';
-import { initRefineModule } from './refine_ui.js';
+import { initRefineModule, loadRefineView } from './refine_ui.js';
 import { initDuplicatesModule, loadDuplicatesView } from './duplicates.js';
 
 const VIEW_TITLES = {
   album: '全部图片', favorite: '收藏夹', recycle: '回收站',
-  loras: 'LoRA 库', recipes: '配方与提示词库', analytics: '使用统计', duplicates: '重复与变体整理',
+  loras: 'LoRA 库', recipes: '配方与提示词库', analytics: '使用统计', duplicates: '重复与变体整理', refine: '细化任务',
 };
 const viewLoaders = {};
 export function registerViewLoader(name, fn) { viewLoaders[name] = fn; }
+
+// 仅记录从 LoRA / 统计等页面下钻到图库结果的来源；侧栏目录、相册等筛选不属于二级页面。
+let drillReturnView = null;
+function openDrillResults(sourceView, applyFilters) {
+  drillReturnView = sourceView;
+  applyFilters?.();
+  switchView('album', { keepFilters: true });
+}
+function clearDrillReturn() { drillReturnView = null; }
+function drillBack() {
+  const source = drillReturnView;
+  drillReturnView = null;
+  if (source && viewLoaders[source]) switchView(source);
+  else switchView('album');
+}
+function updateDrillBackButton() {
+  const btn = document.getElementById('drillBackBtn');
+  if (!btn) return;
+  const galleryDrill = Boolean(drillReturnView) && (state.view === 'album' || state.view === 'favorite');
+  btn.hidden = !galleryDrill;
+  if (galleryDrill) btn.setAttribute('aria-label', `返回${VIEW_TITLES[drillReturnView] || '上一级'}`);
+}
 
 let lastClickedIndex = null;
 let autoSyncBusy = false;
@@ -80,7 +102,7 @@ function goBackOneLevel() {
   if (!elements.lightbox.hidden) { hideLightbox(); return; }
   if (state.focusMode) { setFocusMode(false); return; }
   if (state.batchMode) { exitBatchMode(); return; }
-  if (state.mode === 'recycle') { switchView('album'); return; }
+  if (drillReturnView && (state.view === 'album' || state.view === 'favorite')) { drillBack(); return; }
 }
 
 function setFocusMode(active) {
@@ -92,6 +114,7 @@ function setFocusMode(active) {
 export function switchView(view, { keepFilters = false } = {}) {
   exitBatchMode();
   hideLightbox();
+  if (!keepFilters || !['album', 'favorite'].includes(view)) drillReturnView = null;
   if (view === 'status') {
     if (!keepFilters && !state.statuses.length) state.statuses = [1];
     view = 'album';
@@ -124,7 +147,7 @@ export function switchView(view, { keepFilters = false } = {}) {
   if (state.mode === 'recycle') state.groupBy = '';
   setGroupByLora(state.groupBy === 'lora');
 
-  for (const [name, sec] of [['album', elements.albumView], ['loras', elements.lorasView], ['recipes', elements.recipesView], ['analytics', elements.analyticsView], ['duplicates', elements.duplicatesView]]) {
+  for (const [name, sec] of [['album', elements.albumView], ['loras', elements.lorasView], ['recipes', elements.recipesView], ['analytics', elements.analyticsView], ['duplicates', elements.duplicatesView], ['refine', elements.refineView]]) {
     if (!sec) continue;
     sec.hidden = name === 'album' ? !(view === 'album' || view === 'favorite' || view === 'recycle') : name !== view;
   }
@@ -140,6 +163,7 @@ export function switchView(view, { keepFilters = false } = {}) {
   }
   if (!isLibrarySection && elements.filterPanel) elements.filterPanel.hidden = true;
   setMode(state.mode);
+  updateDrillBackButton();
   refreshFilterWidgets();
   highlightSideNav();
   void loadFolderTree();
@@ -318,6 +342,7 @@ function bindEvents() {
   initSettings({ afterBoundDirsChange: async () => { const dirs = await getScanDirs(); state.boundDirs = dirs; renderScopeOptions(dirs); await loadTagFilters(); }, renderComfySettings: mountComfySettings });
   initComfyUiModule();
   initRefineModule({ switchView, loadImages, openImage, onRefineDone: () => { if (state.view === 'album' || state.view === 'favorite') void autoSyncNewImages(); } });
+  registerViewLoader('refine', loadRefineView);
   registerViewLoader('duplicates', loadDuplicatesView);
   initDuplicatesModule({ switchView, loadImages, reloadDuplicates: () => { if (state.view === 'duplicates') void loadDuplicatesView(); } });
   initSidebar({ switchView, loadImages, openRefineTasks: () => { if (uiHooks.openRefineTasks) uiHooks.openRefineTasks(); } });
@@ -384,7 +409,10 @@ function bindEvents() {
 
   elements.batchBtn.addEventListener('click', () => { toggleBatchMode(!state.batchMode); });
   elements.selectAllBtn.addEventListener('click', selectAllVisible);
-  elements.clearSelectionBtn.addEventListener('click', clearSelection);
+  elements.clearSelectionBtn.addEventListener('click', () => {
+    if (state.mode === 'recycle' || state.selectedPaths.size === 0) exitBatchMode();
+    else clearSelection();
+  });
   elements.batchRecycleBtn.addEventListener('click', () => { void batchMoveToRecycle(); });
   elements.batchRestoreBtn.addEventListener('click', () => { void batchRestore(); });
   elements.batchPurgeBtn.addEventListener('click', () => { void batchPurge(); });
@@ -444,7 +472,7 @@ function bindEvents() {
     try { await openImageFolder(f.fullpath); } catch (e) { showToast(`打开文件夹失败：${e.message}`); }
   });
 
-  document.getElementById('backAlbumBtn')?.addEventListener('click', () => switchView('album'));
+  document.getElementById('drillBackBtn')?.addEventListener('click', drillBack);
   document.getElementById('focusModeBtn')?.addEventListener('click', () => setFocusMode(!state.focusMode));
   document.getElementById('openSettingsBtn')?.addEventListener('click', () => { void openSettingsDialog(); });
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
@@ -529,34 +557,34 @@ async function boot() {
   state.loraFilterId = '';
   buildRatingAndStatusChips();
   initLoraModule({
-    onOpenLoraImages: (key) => { state.loraNameFilter = key; switchView('album', { keepFilters: true }); },
+    onOpenLoraImages: (key) => openDrillResults('loras', () => { state.loraNameFilter = key; }),
   });
   initAnalyticsModule({
-    onFilterLora: (name) => { state.loraNameFilter = name; switchView('album', { keepFilters: true }); },
+    onFilterLora: (name) => openDrillResults('analytics', () => { state.loraNameFilter = name; }),
     onFilterTag: (type, name) => {
       void loadTagFilters().then(() => {
         const tag = state.tagFilters.find((t) => t.type === type && t.name === name);
         if (!tag) { showToast('未找到该标签'); return; }
-        state.tagChips = [{ id: tag.id, name: tag.name, type, mode: 'and' }];
-        switchView('album', { keepFilters: true });
+        openDrillResults('analytics', () => {
+          state.tagChips = [{ id: tag.id, name: tag.name, type, mode: 'and' }];
+        });
       });
     },
-    onFilterStatus: (status) => {
+    onFilterStatus: (status) => openDrillResults('analytics', () => {
       state.statuses = [Number(status)];
-      switchView('album', { keepFilters: true });
-    },
-    onFilterRating: (rating) => {
+    }),
+    onFilterRating: (rating) => openDrillResults('analytics', () => {
       state.ratings = [Number(rating)];
-      switchView('album', { keepFilters: true });
-    },
+    }),
     onFilterDate: (date) => {
       const day = String(date || '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-      state.dateFrom = day;
-      state.dateTo = day;
-      if (elements.dateFrom) elements.dateFrom.value = day;
-      if (elements.dateTo) elements.dateTo.value = day;
-      switchView('album', { keepFilters: true });
+      openDrillResults('analytics', () => {
+        state.dateFrom = day;
+        state.dateTo = day;
+        if (elements.dateFrom) elements.dateFrom.value = day;
+        if (elements.dateTo) elements.dateTo.value = day;
+      });
     },
     onOpenAll: () => switchView('album'),
     onOpenSettings: () => openSettingsDialog(),
