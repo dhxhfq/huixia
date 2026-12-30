@@ -179,6 +179,7 @@ function renderCardsOnly(gridHost) {
     const body = h('div', { class: 'module-card-body' });
     body.appendChild(h('div', { class: 'module-card-badges' },
       h('span', { class: it.local_exists ? 'badge ok' : 'badge warn', text: it.local_exists ? `权重 ${it.size_mb}MB` : '缺权重文件' }),
+      it.local_exists ? null : infoTip('本地 LoRA 目录中未找到该权重文件（可能已被移走或删除）。卡片仅保留历史用图、标签与备注，不影响已生成图片；补回同名 .safetensors 后可恢复本地权重。'),
       h('span', { class: 'badge info', text: `${it.usage_count} 张用图` }),
       it.favorite ? h('span', { class: 'badge ai', text: '♥ 收藏' }) : null));
     body.appendChild(h('h3', { class: 'module-card-title', text: it.title }));

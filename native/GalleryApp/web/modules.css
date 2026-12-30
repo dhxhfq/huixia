@@ -82,6 +82,10 @@
 .module-card-actions .button { width: 100%; min-height: 32px; padding: 5px 8px; font-size: 12.5px; line-height: 1.25; justify-content: center; border-radius: 8px; }
 .module-card-actions .button[disabled] { opacity: .45; }
 .lora-actions { grid-template-rows: repeat(2, 32px); }
+/* 卡片带悬停说明标时允许浮层溢出；封面容器自行裁切保持圆角 */
+.lora-card { overflow: visible; }
+.lora-card > .module-card-cover-wrap { border-radius: 12px 12px 0 0; overflow: hidden; }
+.lora-card .module-card-badges .info-tip::after { left: -8px; }
 .module-card-cover-wrap { position: relative; }
 .lora-select-check {
   position: absolute; top: 5px; left: 5px; width: 24px; height: 24px;
