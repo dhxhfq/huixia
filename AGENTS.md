@@ -10,7 +10,7 @@
 # 编译单文件 EXE → native\publish\绘匣.exe
 ./scripts/build.ps1
 
-# 完整自包含回归（合成 220 张 PNG → 无界面后端 5 套 → 界面 9 套 → 清理）
+# 完整自包含回归（合成 220 张 PNG + LoRA 占位文件 → 无界面后端 7 套 → 界面 10 套 → 清理）
 python scripts/run_tests.py
 
 # 仅后端回归（CI 使用）
