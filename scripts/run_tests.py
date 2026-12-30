@@ -68,6 +68,14 @@ def build_fixture(images_dir: str, count: int = 220) -> None:
     folders = ["CommonStyle", "set_b"]
     for name in folders:
         os.makedirs(os.path.join(images_dir, name), exist_ok=True)
+
+    # 合成 LoRA 权重占位文件：UI 回归需要本地卡片、勾选和右键删除入口；不会被 ComfyUI 加载。
+    lora_dir = os.path.join(os.path.dirname(os.path.abspath(images_dir)), "models", "loras")
+    os.makedirs(lora_dir, exist_ok=True)
+    for lora_name in ("fixture_lora_a.safetensors", "fixture_lora_b.safetensors"):
+        with open(os.path.join(lora_dir, lora_name), "wb") as f:
+            f.write(b"HUIXIA_TEST_LORA_PLACEHOLDER")
+
     for i in range(count):
         if i < 40:
             sub = "CommonStyle"
@@ -233,6 +241,7 @@ def main() -> int:
             os.path.join(NATIVE, "test_p0_p1.py"),
             os.path.join(NATIVE, "test_refine_api.py"),
             os.path.join(NATIVE, "test_organize_api.py"),
+            os.path.join(NATIVE, "test_lora_api.py"),
         ]
         for script in backend_tests:
             if not run_one(script, env, ROOT):

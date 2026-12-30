@@ -226,7 +226,7 @@ public static class ImageEndpoints
         {
             using var doc = await ReadJsonAsync(ctx);
             string p = GetStr(doc.RootElement, "path", "");
-            if (!(IsAllowedImageFile(db, p) || PathSafety.IsInBoundDir(db, p) || PathSafety.IsInRecycle(p) || PathSafety.IsInRefined(p)))
+            if (!(IsAllowedImageFile(db, p) || PathSafety.IsInBoundDir(db, p) || PathSafety.IsInRecycle(p) || PathSafety.IsInRefined(p) || PathSafety.IsInLoraDirs(db, p)))
             {
                 await WriteTextAsync(ctx, "路径不在允许范围", 400);
                 return;

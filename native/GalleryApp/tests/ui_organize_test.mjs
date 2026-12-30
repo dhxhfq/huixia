@@ -137,6 +137,80 @@ try {
   })()`);
   if (!results.health?.hasBtn || !results.health.showsResult) throw new Error('health check UI failed: ' + JSON.stringify(results.health));
 
+  // 4.1 LoRA 多选批量条、右键删除菜单与二次确认（只取消，不真正删除夹具文件）
+  results.loraManage = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.querySelector('#sideNav [data-view="loras"]').click();
+    let cards = [];
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      cards = [...document.querySelectorAll('#lorasView .lora-card[data-file-path]')]
+        .filter((c) => c.dataset.filePath);
+      if (cards.length >= 2) break;
+    }
+    if (cards.length < 2) return { cards: cards.length };
+
+    const visibleCards = () => [...document.querySelectorAll('#lorasView .lora-card[data-file-path]')]
+      .filter((c) => c.dataset.filePath);
+    const checkAt = (index) => document.querySelectorAll('#lorasView .lora-select-check input')[index];
+    checkAt(0)?.click();
+    await sleep(180);
+    checkAt(1)?.click();
+    await sleep(250);
+    cards = visibleCards();
+    const bar = document.querySelector('#lorasView .lora-batch-bar');
+    const selectedText = bar?.querySelector('.batch-stat')?.textContent || '';
+    const batchDeleteText = [...(bar?.querySelectorAll('button') || [])]
+      .map((b) => b.textContent).find((t) => t.includes('删除选中')) || '';
+
+    visibleCards()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 260 }));
+    await sleep(200);
+    const menu = document.querySelector('.ctx-menu');
+    const menuText = menu?.innerText || '';
+    const deleteItem = [...(menu?.querySelectorAll('button.ctx-item') || [])]
+      .find((b) => b.textContent.includes('移入回收站'));
+    deleteItem?.click();
+    await sleep(250);
+
+    const confirmOpen = !document.getElementById('confirmDialog').hidden;
+    const confirmText = document.getElementById('confirmMessage').textContent;
+    document.getElementById('confirmCancelBtn')?.click();
+    await sleep(150);
+
+    const clearBtn = [...document.querySelectorAll('#lorasView .lora-batch-bar button')]
+      .find((b) => b.textContent.includes('取消选择'));
+    clearBtn?.click();
+    await sleep(150);
+
+    visibleCards()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 260 }));
+    await sleep(200);
+    const singleMenuText = document.querySelector('.ctx-menu')?.innerText || '';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    return {
+      cards: cards.length,
+      selectedText,
+      batchDeleteText,
+      hasBatchMenu: menuText.includes('移入回收站（2 个）'),
+      confirmOpen,
+      confirmMentionsRecycle: confirmText.includes('Windows 回收站'),
+      confirmKeepsHistory: confirmText.includes('使用统计'),
+      singleHasFolder: singleMenuText.includes('打开所在文件夹'),
+      singleHasDelete: singleMenuText.includes('移入回收站'),
+    };
+  })()`);
+  if (!results.loraManage || results.loraManage.cards < 2
+    || !results.loraManage.selectedText.includes('2 个')
+    || !results.loraManage.batchDeleteText.includes('删除选中（2）')
+    || !results.loraManage.hasBatchMenu
+    || !results.loraManage.confirmOpen
+    || !results.loraManage.confirmMentionsRecycle
+    || !results.loraManage.confirmKeepsHistory
+    || !results.loraManage.singleHasFolder
+    || !results.loraManage.singleHasDelete) {
+    throw new Error('lora manage UI failed: ' + JSON.stringify(results.loraManage));
+  }
+
   // 5. 细化任务页面：ComfyUI 实时队列只读面板
   results.queuePanel = await evalJs(`(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

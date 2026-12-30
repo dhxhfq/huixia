@@ -27,6 +27,26 @@
 .module-card-actions .button { width: 100%; min-height: 32px; padding: 5px 8px; font-size: 12.5px; line-height: 1.25; justify-content: center; border-radius: 8px; }
 .module-card-actions .button[disabled] { opacity: .45; }
 .lora-actions { grid-template-rows: repeat(2, 32px); }
+.module-card-cover-wrap { position: relative; }
+.lora-select-check {
+  position: absolute; top: 8px; left: 8px; width: 24px; height: 24px;
+  display: grid; place-items: center; border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--border); box-shadow: var(--shadow); cursor: pointer;
+}
+.lora-select-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.lora-card.is-selected {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--card-shadow-hover);
+}
+.lora-selection-host:empty { display: none; }
+.lora-batch-bar { display: flex; align-items: center; gap: 8px; margin: -2px 0 12px; }
+.lora-batch-bar .toolbar-spacer { flex: 1; }
+.lora-batch-bar .danger {
+  color: var(--danger); border-color: color-mix(in srgb, var(--danger) 34%, var(--border));
+  background: var(--danger-soft);
+}
+.lora-batch-bar .danger[disabled] { opacity: .55; }
 .badge { display: inline-block; font-size:12px; border-radius: 4px; padding: 1px 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
 .badge.warn { background: #fff4d6; color: #8a5a00; border-color: #f2cf6b; }
 .badge.ok { background: #e6f6ec; color: #1b7a3e; border-color: #a8e0bd; }

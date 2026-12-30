@@ -52,21 +52,24 @@ python scripts/run_tests.py --exe native/publish/绘匣.exe --keep
 
 运行器会在系统临时目录生成隔离测试环境：
 
-1. 用 Pillow 合成 **220 张 PNG**（其中 2 个 LoRA 各 110 张；含 ComfyUI `prompt`/`workflow` 文本块与子目录 `CommonStyle`、`set_b`）。
+1. 用 Pillow 合成 **220 张 PNG**（其中 2 个 LoRA 各 110 张；含 ComfyUI `prompt`/`workflow` 文本块与子目录 `CommonStyle`、`set_b`），并在推导的 `models\loras` 目录生成两个不加载的 `.safetensors` 占位文件。
 2. 以 `HUIXIA_DATA_DIR`、`HUIXIA_RECYCLE_DIR` 指向临时目录，启动 `绘匣.exe --headless`，绑定测试图片目录，确认索引总数为 220。
 3. 依次运行后端回归：
    - `native/test_native_api.py`：基础接口、回收站进出与映射、批量 60 张移入/永久删除；
    - `native/test_library_api.py`：分页、标签/关键词语法、评分/状态/备注/自定义标签、虚拟相册、外部改名重连、回收站删除；
    - `native/test_workflow_api.py`：工作流详情/导出、干净导出像素一致性（IDAT 不变、元数据块清零）、非法路径与超限拦截；
    - `native/test_p0_p1.py`：版本号一致、跨站 Origin `403`、`text/plain` 请求 `415`、越界删除/移动/枚举拦截、回收站映射清理、偏好持久化、每日备份完整性、孤儿指纹清理；
-   - `native/test_refine_api.py`：细化闭环接口，脚本内置回环地址 Mock ComfyUI（随机端口，离线可用），不触碰真实 ComfyUI / GPU。覆盖 options 默认值、img2img/upscale 模板构图与预检、服务端二次预检拒绝、后台跟踪 queued→running→success、`/view` 下载回收与本地认领、三代血缘、失败摘要、排队取消、运行中中断、原参数重试、消失任务标记中断、离线保持状态、细化结果目录保护与测试后清理。
-4. 关闭无界面实例，以同一临时数据目录启动界面实例，并设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<HUIXIA_DEBUG_PORT>`；依次运行 9 套 UI 脚本：
+   - `native/test_refine_api.py`：细化闭环接口，脚本内置回环地址 Mock ComfyUI（随机端口，离线可用），不触碰真实 ComfyUI / GPU。覆盖 options 默认值、img2img/upscale 模板构图与预检、服务端二次预检拒绝、后台跟踪 queued→running→success、`/view` 下载回收与本地认领、三代血缘、失败摘要、排队取消、运行中中断、原参数重试、消失任务标记中断、离线保持状态、细化结果目录保护与测试后清理；
+   - `native/test_organize_api.py`：目录监听、重复/变体分组、细化预设、智能相册、只读队列、模型健康检查、统计口径、批量细化护栏与配方导入导出；
+   - `native/test_lora_api.py`：LoRA 列表完整路径、删除前确认、目录穿越/扩展名/缺失文件拦截，以及确认后进入 Windows 系统回收站；测试按唯一文件名清理系统回收站中的探针文件。
+4. 关闭无界面实例，以同一临时数据目录启动界面实例，并设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<HUIXIA_DEBUG_PORT>`；依次运行 10 套 UI 脚本：
    - `ui_smoke.mjs`（模块加载、首屏 100–200 张分页、批量全选、灯箱）
    - `ui_shell_test.mjs`（标签芯片、列表视图、目录树、评分/状态/快捷键、收藏往返、专注模式、设置弹窗）
    - `ui_recipe_test.mjs`（配方保存、标签切换、片段插入/新建/删除、最终配方数归零）
    - `ui_compare_test.mjs`（节点详情、工作流导出、干净导出校验、同管线筛选、管线分组、双图对比差异表）
    - `ui_comfy_test.mjs`（ComfyUI 预检面板与设置连接测试；ComfyUI 离线时验证的是「预检失败并锁死提交」，不会提交任务）
-   - `ui_refine_test.mjs`（侧栏「细化任务」入口与任务中心弹窗、灯箱「细化 / 放大」弹窗结构与离线态提示、右键菜单「ComfyUI 细化…」入口、灯箱血缘占位；不提交任何任务）
+   - `ui_refine_test.mjs`（侧栏「细化任务」一级页面、灯箱「细化 / 放大」弹窗结构与离线态提示、右键菜单「ComfyUI 细化…」入口、灯箱血缘占位；不提交任何任务）
+   - `ui_organize_test.mjs`（智能相册、重复整理、配方变量、模型健康检查、LoRA 多选/右键删除确认、只读队列与批量细化入口）
    - `ui_persistence_test.mjs`（加载更多后等待 16.5 秒自动同步不截断、主题往返持久化）
 5. 结束进程并删除临时目录（`--keep` 可保留）。
 

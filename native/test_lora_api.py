@@ -1,0 +1,179 @@
+"""LoRA 本地管理接口回归：目录白名单、扩展名护栏、删除前确认与系统回收站删除。
+
+测试文件位于独立临时目录；删除成功后会尝试按唯一文件名清理系统回收站中的测试项，
+不触碰用户真实 LoRA 模型。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+from test_common import DB_PATH
+
+BASE = None
+
+
+def req(path: str, method: str = "GET", body: dict | None = None, params: dict | None = None, expect_ok: bool = True):
+    url = BASE + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as resp:
+            raw = resp.read()
+            ct = resp.headers.get("Content-Type", "")
+            return resp.status, (json.loads(raw.decode("utf-8")) if "application/json" in ct else raw.decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", "replace")
+        if expect_ok:
+            raise AssertionError(f"{method} {path} -> HTTP {e.code}: {text[:300]}")
+        return e.code, text
+
+
+def find_base() -> str:
+    log_path = os.path.join(os.path.dirname(DB_PATH), "app.log")
+    with open(log_path, encoding="utf-8", errors="replace") as f:
+        log = f.read()
+    for port in reversed(re.findall(r"listening on (\d+)", log)):
+        base = f"http://127.0.0.1:{port}/infinite_image_browsing"
+        try:
+            with urllib.request.urlopen(base + "/api/version", timeout=2):
+                return base
+        except OSError:
+            pass
+    raise RuntimeError("未找到运行中的原生服务")
+
+
+def set_lora_dir(lora_dir: str):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        old = conn.execute("SELECT value FROM meta WHERE key='lora_dirs'").fetchone()
+        old_value = old[0] if old else None
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES('lora_dirs', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (json.dumps([lora_dir]),),
+        )
+        conn.commit()
+        return old_value
+    finally:
+        conn.close()
+
+
+def restore_lora_dir(old_value: str | None):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        if old_value is None:
+            conn.execute("DELETE FROM meta WHERE key='lora_dirs'")
+        else:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES('lora_dirs', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (old_value,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def purge_test_recycle_item(file_name: str):
+    """尽力从系统回收站删除本次测试文件；只按唯一文件名匹配，失败不影响接口结论。"""
+    if os.name != "nt":
+        return
+    ps_script = f"""
+$ErrorActionPreference = 'SilentlyContinue'
+$shell = New-Object -ComObject Shell.Application
+$bin = $shell.Namespace(10)
+foreach ($item in @($bin.Items())) {{
+  if ($item.Name -eq '{file_name}') {{
+    Remove-Item -LiteralPath $item.Path -Force -Recurse
+  }}
+}}
+"""
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def main():
+    global BASE
+    BASE = find_base()
+    tag = uuid.uuid4().hex[:10]
+    tmp_dir = tempfile.mkdtemp(prefix="huixia_lora_api_")
+    lora_dir = os.path.join(tmp_dir, "models", "loras")
+    os.makedirs(lora_dir, exist_ok=True)
+    old_lora_dirs = set_lora_dir(lora_dir)
+
+    victim_name = f"huixia_lora_{tag}.safetensors"
+    victim = os.path.join(lora_dir, victim_name)
+    outside = os.path.join(tmp_dir, f"huixia_outside_{tag}.safetensors")
+    bad_ext = os.path.join(lora_dir, f"huixia_note_{tag}.txt")
+    missing = os.path.join(lora_dir, f"huixia_missing_{tag}.safetensors")
+    for path in (victim, outside, bad_ext):
+        with open(path, "wb") as f:
+            f.write(b"HUIXIA_TEST_LORA")
+
+    try:
+        listing = req("/api/loras")[1]
+        listed = next((x for x in listing.get("loras", []) if x.get("file_path") == victim), None)
+        assert listed is not None, "LoRA 列表未识别测试权重"
+        assert victim in (listed.get("file_paths") or []), "LoRA DTO 未返回完整文件路径列表"
+        assert float(listed.get("total_size_mb") or 0) >= 0, "LoRA DTO 未返回总大小"
+
+        preview = req("/api/loras/delete", "POST", {"paths": [victim], "confirmed": False})[1]
+        assert preview.get("requires_confirm") is True and preview.get("count") == 1, preview
+        assert os.path.isfile(victim), "未确认时不应删除文件"
+
+        outside_status, outside_text = req(
+            "/api/loras/delete", "POST", {"paths": [outside], "confirmed": True}, expect_ok=False
+        )
+        assert outside_status == 403 and "LoRA 目录" in outside_text, (outside_status, outside_text)
+        assert os.path.isfile(outside), "越界文件不应被删除"
+
+        traversal = os.path.join(lora_dir, "..", os.path.basename(outside))
+        traversal_status, _ = req(
+            "/api/loras/delete", "POST", {"paths": [traversal], "confirmed": True}, expect_ok=False
+        )
+        assert traversal_status == 403, f"目录穿越路径应被拒绝: {traversal_status}"
+
+        ext_status, ext_text = req(
+            "/api/loras/delete", "POST", {"paths": [bad_ext], "confirmed": True}, expect_ok=False
+        )
+        assert ext_status == 400 and ".safetensors" in ext_text, (ext_status, ext_text)
+        assert os.path.isfile(bad_ext), "非权重文件不应被删除"
+
+        missing_status, _ = req(
+            "/api/loras/delete", "POST", {"paths": [missing], "confirmed": True}, expect_ok=False
+        )
+        assert missing_status == 404, f"不存在文件应返回 404: {missing_status}"
+
+        deleted = req("/api/loras/delete", "POST", {"paths": [victim], "confirmed": True})[1]
+        assert deleted.get("deleted_count") == 1 and not deleted.get("errors"), deleted
+        assert not os.path.exists(victim), "确认后权重应从原位置移走"
+
+        print("[OK] LoRA 删除：列表识别、二次确认、目录/扩展名/缺失校验、系统回收站删除")
+    finally:
+        purge_test_recycle_item(victim_name)
+        restore_lora_dir(old_lora_dirs)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

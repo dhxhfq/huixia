@@ -144,6 +144,8 @@ export const setBoundDir = async (path, op) => (await request('/api/settings/bou
 export const getLoras = async () => (await request('/api/loras')).json();
 export const saveLoraMeta = async (body) => (await request('/api/loras/save', { method: 'POST', body })).json();
 export const getLoraHeader = async (path) => (await request('/api/loras/header', { params: { path } })).json();
+export const deleteLoraFiles = async (paths, confirmed = true) =>
+  (await request('/api/loras/delete', { method: 'POST', body: { paths, confirmed } })).json();
 export const getAnalytics = async () => (await request('/api/analytics')).json();
 export const getRecipes = async (keyword = '', favoriteOnly = false, offset = 0, limit = 200) => (await request('/api/recipes', { params: { keyword, favorite_only: favoriteOnly ? 'true' : 'false', offset, limit } })).json();
 export const getRecipe = async (id) => (await request('/api/recipes/get', { params: { id } })).json();

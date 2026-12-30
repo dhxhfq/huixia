@@ -29,7 +29,7 @@ python native/test_comfy_api.py
 - **前端嵌入**：`native/GalleryApp/web/` 下的 `.js/.css/.html/.png` 由 `GalleryApp.csproj` 逐个以 `EmbeddedResource` 嵌入，`LocalServer` 通过 `GalleryWeb.<路径点分隔>` 读取。新增静态文件必须同步修改 csproj。
 - **路径安全**：所有文件读写接口必须经 `PathSafety` 校验（绑定目录 / 回收站 / 细化结果目录 / LoRA 目录）；回收站目录、细化结果目录（`<数据目录>\refined`）与导出目录来自 `AppPaths`/`PathSafety`，禁止在代码或前端硬编码本机路径。`PathSafety.GetGalleryRoots(db)` = 绑定目录 + refined，是检索与同步的统一根目录口径；refined 由程序自动管理，禁止手动绑定，也不作为移动写入目标。
 - **本地 HTTP 安全**：`LocalServer.HandleAsync` 统一校验 Host、Origin、Sec-Fetch-Site、JSON Content-Type 与请求体大小；路由注册集中在各 `*Endpoints.cs`。
-- **原图红线**：相册内删除只移入回收站并写 `recycle_origins`；永久删除仅回收站视图且服务端只允许回收站路径；不提供批量重命名/整理原图接口；`/move_files` 源限绑定目录、回收站或细化结果目录。
+- **原图红线**：相册内删除只移入回收站并写 `recycle_origins`；永久删除仅回收站视图且服务端只允许回收站路径；不提供批量重命名/整理原图接口；`/move_files` 源限绑定目录、回收站或细化结果目录。LoRA `.safetensors` 不是图片原图，`/api/loras/delete` 必须校验 LoRA 目录、扩展名、存在性与单次数量，经 `confirmed` 预检后走 Windows 系统回收站；不得删除 `lora_meta`、图片标签、图片索引或使用统计，同名多副本通过 `file_paths` 全量暴露给前端确认。
 - **ComfyUI 护栏**：`/api/comfy/queue` 与 `/api/refine/queue` 都在服务端强制二次预检，失败返回 400 且不调用 ComfyUI `/prompt`；不修改 ComfyUI 配置文件、不重启 ComfyUI。
 - **细化闭环约束**：`RefineGraphBuilder` 使用固定模板构图（img2img / upscale），不改造源图工作流、永不改写源图；提交前必须上传源图（本机先传，远程地址仅在用户确认后上传，prepare 时用 `deferredUploads` 跳过 LoadImage 枚举校验）；结果回收坚持「本地助手」原则：图库目录（绑定目录含输出子目录、以及 refined）里能找到就直接认领（先按绑定目录相对路径认领，再按文件名匹配图库索引中的新文件，`IsInGalleryRoots` 不含回收站）；找不到才 `/view` 下载到 `refined\<日期>\` 并入库；`RefineJobTracker` 是单飞循环，离线时保持任务状态不变，运行中取消必须先确认 `/queue` 里运行的就是本任务才发 `/interrupt`；重试沿用落库的实际 seed。
 - **SQL**：全部参数化；`LIKE ... ESCAPE '|'` 配合 `EscapeLike`（不要用反斜杠转义）。统计评分/状态等 `asset_meta` 口径时必须关联当前 `images` 索引，避免图片移走或删除后遗留元数据被计入；日期趋势按自然日补齐零值。
@@ -38,6 +38,7 @@ python native/test_comfy_api.py
 - **自动入库与整理增强（v1.5.0）**：`DirectoryWatcherService` 监听 `PathSafety.GetGalleryRoots(db)`（绑定目录 + refined，仅 `*.png`，防抖 + 补扫），`SyncService.Version` 经 `/api/sync/status` 供前端探测；`DuplicateService`/`GalleryDb.Organize.cs` 只做哈希分组（精确 / dHash 近似 / 同提示词变体），不自动删改原图，清理动作只走既有 `/move_files` 移回收站；`OrganizeEndpoints.cs` 承载重复、细化预设、智能相册、只读队列面板（`/api/refine/queue_detail`）与模型健康检查（`/api/health/models`，只读 `/object_info`，不下载、不改配置）；配方增强必须保持 `{{变量}}` 仅前端填充、不改原配方，导入兼容导出 DTO 的 `params_json`/`loras_json` 字段。前端说明文案优先放进 `infoTip()` 的「?」提示标（`dom.js`），且不要再给同一元素设置原生 `title`（自定义浮层与浏览器提示会重复出现）；弹层标题提示用 `openCustomModal` 第 5 参或 `showFormModal` 的 `tip`，界面只留操作焦点，不省略提示内容。
 - **灯箱操作信息架构（v1.8.0）**：图片详情采用独立滚动内容区 + 固定底部操作坞；收藏与回收站必须常驻可见，创作主操作（细化/放大、复刻/变体）形成第一视觉层级，对比/配方/更多为次级层级，复制与工作流等上下文操作跟随对应内容区块，返回入口放面板顶部。低频文件与诊断动作收进菜单但保留原元素 ID 和事件，回收站模式只显示恢复/永久删除；不要把所有按钮重新平铺成长列表。
 - **页面层级与批量坞（v1.9.0）**：细化任务是侧栏一级页面 `#refineView`，单张参数/预检确认仍用模态框；`#drillBackBtn` 只用于 LoRA、统计等来源页下钻到图库的二级结果，一级导航和回收站不显示返回钮。回收站风险说明使用 `#recycleTitleTip`，不恢复常驻黄色长提示条或 `#backAlbumBtn`；回收站批量操作统一在 `#batchBar.is-recycle-dock`，图库右键与回收站右键必须按场景收敛，多选标签/相册/导出/细化等动作复用既有批量按钮，不复制业务实现。
+- **LoRA 管理（v1.10.0）**：LoRA 卡片选择态、批量条和右键菜单只对存在 `file_path`/`file_paths` 的本地权重显示；缺权重历史卡片不提供删除入口。通用右键浮层复用 `context_menu.js` 的 `showContextMenu`，不要在 `loras.js` 复制一套菜单实现；删除确认必须明确“系统回收站可还原、历史标签/统计/备注保留、同名副本数量”，删除成功后清空选择并重新拉取 `/api/loras`。
 
 ## 测试约定
 

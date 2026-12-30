@@ -21,10 +21,19 @@ public static class LoraAndStatsService
             }
         }
 
-        // 按清洗后的标签键聚合本地文件（同名多处存放时取第一个文件为主，统计份数）
-        var localGroups = files.GroupBy(f => f.Key, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var copyCounts = files.GroupBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        // 按清洗后的标签键聚合本地文件（同名多处存放时取第一个文件为主，同时保留全部路径供批量管理）
+        var localGroupLists = files.GroupBy(f => f.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        var localGroups = localGroupLists.ToDictionary(kv => kv.Key, kv => kv.Value[0], StringComparer.OrdinalIgnoreCase);
+        var copyCounts = localGroupLists.ToDictionary(kv => kv.Key, kv => kv.Value.Count, StringComparer.OrdinalIgnoreCase);
+        var localPaths = localGroupLists.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Value.Select(f => f.Path).ToList(),
+            StringComparer.OrdinalIgnoreCase);
+        var totalSizes = localGroupLists.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Value.Sum(f => f.Size),
+            StringComparer.OrdinalIgnoreCase);
 
         // 一次 SQL 同时得到 LoRA 标签的图片使用次数与自动封面（最高评分、最新修改优先）
         var usageCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -87,9 +96,11 @@ public static class LoraAndStatsService
                 ["alias"] = alias,
                 ["file_name"] = fileName,
                 ["file_path"] = filePath,
+                ["file_paths"] = hasLocal ? localPaths.GetValueOrDefault(key) ?? new List<string>() : new List<string>(),
                 ["local_exists"] = hasLocal,
                 ["copies"] = hasLocal ? copyCounts.GetValueOrDefault(key, 1) : 0,
                 ["size_mb"] = hasLocal ? Math.Round(lf.Size / 1024.0 / 1024.0, 1) : 0,
+                ["total_size_mb"] = hasLocal ? Math.Round(totalSizes.GetValueOrDefault(key) / 1024.0 / 1024.0, 1) : 0,
                 ["usage_count"] = usage,
                 ["cover_path"] = cover,
                 ["trigger_words"] = S("trigger_words"),

@@ -14,7 +14,7 @@
 
 ```powershell
 ./scripts/build.ps1                 # 构建 native\publish\绘匣.exe
-python scripts/run_tests.py         # 完整自包含回归（后端 4 套 + UI 6 套）
+python scripts/run_tests.py         # 完整自包含回归（后端 7 套 + UI 10 套）
 python scripts/run_tests.py --skip-ui
 ```
 
@@ -30,7 +30,7 @@ python scripts/run_tests.py --skip-ui
 - **C#**：保持 `src/` 下单个文件聚焦、可读；新增 SQL 必须参数化，`LIKE` 统一 `ESCAPE '|'` 配合 `EscapeLike`；所有涉及文件的接口必须经过 `PathSafety` 校验，只允许绑定目录、回收站或明确配置的 LoRA 目录。
 - **前端**：使用 `dom.js` 的 `h()` 与 `textContent`，禁止把未转义数据拼进 `innerHTML`；新增 `.js/.css` 必须同步加入 `GalleryApp.csproj` 的 `EmbeddedResource`。
 - **禁止硬编码本机路径**：数据目录、回收站、导出目录通过 `AppPaths` 解析；测试通过 `HUIXIA_DATA_DIR` / `HUIXIA_RECYCLE_DIR` 使用隔离目录。
-- **保留红线**：相册内删除只进回收站；永久删除只在回收站视图且二次确认；`/delete_files` 只接受回收站内文件；不新增批量重命名/整理原图接口；`/api/comfy/queue` 必须先经过服务端二次预检，不自动提交出图。
+- **保留红线**：相册内删除只进应用回收站；永久删除只在回收站视图且二次确认；`/delete_files` 只接受回收站内文件；不新增批量重命名/整理原图接口；LoRA 删除仅限 LoRA 目录内 `.safetensors`，经预检确认后进入 Windows 系统回收站，不删除图片历史标签、统计或卡片元数据；`/api/comfy/queue` 必须先经过服务端二次预检，不自动提交出图。
 - **安全**：不要放宽 `LocalServer` 的 Host / Origin / Sec-Fetch-Site / Content-Type 校验；新增文件读写接口必须声明并校验路径范围。
 - **测试**：新增功能请补充对应后端或 UI 回归；测试必须自包含、清理自己创建的临时文件/状态，不依赖个人图库或本机私有机路径。
 - **版本与文档**：版本号唯一来源是根目录 `VERSION`；用户可见行为变化同步更新 `CHANGELOG.md` 与相关文档（README / docs）。

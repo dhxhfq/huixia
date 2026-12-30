@@ -180,14 +180,10 @@ function buildItems(file, index, targets) {
   return items;
 }
 
-function openMenuFor(index, clientX, clientY) {
-  const file = state.files[index];
-  if (!file) return;
+export function showContextMenu(clientX, clientY, items, ariaLabel = '操作菜单') {
   closeMenu();
-  const targets = selectedTargets(file);
-  if (!targets.length) return;
-  const menu = h('div', { class: 'ctx-menu', role: 'menu', 'aria-label': '图片操作菜单' });
-  for (const item of buildItems(file, index, targets)) addItem(menu, item);
+  const menu = h('div', { class: 'ctx-menu', role: 'menu', 'aria-label': ariaLabel });
+  for (const item of items) addItem(menu, item);
   document.body.appendChild(menu);
   menuEl = menu;
   const rect = menu.getBoundingClientRect();
@@ -197,6 +193,14 @@ function openMenuFor(index, clientX, clientY) {
   menu.style.top = `${top}px`;
   if (left + rect.width + 190 > window.innerWidth) menu.classList.add('ctx-submenu-left');
   menu.querySelector('button.ctx-item:not([disabled])')?.focus({ preventScroll: true });
+}
+
+function openMenuFor(index, clientX, clientY) {
+  const file = state.files[index];
+  if (!file) return;
+  const targets = selectedTargets(file);
+  if (!targets.length) return;
+  showContextMenu(clientX, clientY, buildItems(file, index, targets), '图片操作菜单');
 }
 
 function onContextMenu(ev) {

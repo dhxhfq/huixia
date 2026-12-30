@@ -1,12 +1,23 @@
-import { getLoras, getLoraHeader, saveLoraMeta, thumbnailUrl } from './api.js';
+import {
+  getLoras,
+  getLoraHeader,
+  saveLoraMeta,
+  thumbnailUrl,
+  deleteLoraFiles,
+  openImageFolder,
+} from './api.js';
 import { h, clear, infoTip } from './dom.js';
-import { elements, showToast } from './view.js';
+import { askConfirm, elements, showToast } from './view.js';
 import { showFormModal, openCustomModal } from './modal.js';
 import { copyText } from './lightbox.js';
+import { showContextMenu } from './context_menu.js';
 
 let items = [];
 let filterMode = 'all';
 let searchKw = '';
+let actionBusy = false;
+const selectedPaths = new Set();
+let selectionBarHost = null;
 let hooks = { onOpenLoraImages: () => {} };
 
 export function initLoraModule(outerHooks) {
@@ -17,13 +28,20 @@ export async function loadLorasView() {
   const host = elements.lorasView;
   if (!host) return;
   clear(host);
+  selectionBarHost = null;
   host.appendChild(h('div', { class: 'module-toolbar' }, h('span', { text: '正在加载本地 LoRA 库…', style: 'color:var(--muted);font-size:14px;' })));
   try {
     const data = await getLoras();
     items = data.loras || [];
+    const available = new Set(items.flatMap((it) => {
+      if (!it.local_exists) return [];
+      return Array.isArray(it.file_paths) && it.file_paths.length ? it.file_paths : [it.file_path];
+    }).filter(Boolean));
+    for (const path of [...selectedPaths]) if (!available.has(path)) selectedPaths.delete(path);
     renderToolbarAndCards(host);
   } catch (e) {
     clear(host);
+    selectionBarHost = null;
     host.appendChild(h('div', { class: 'empty-panel', text: 'LoRA 库加载失败：' + e.message }));
   }
 }
@@ -47,10 +65,14 @@ function renderToolbarAndCards(host) {
   host.appendChild(h('div', { class: 'module-toolbar' },
     searchInput, modeSel,
     h('button', { class: 'button', text: '↻ 重新扫描', on: { click: () => void loadLorasView() } }),
-    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。')));
+    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。右键本地权重卡片可把文件移入系统回收站。')));
+
+  selectionBarHost = h('div', { class: 'lora-selection-host' });
+  host.appendChild(selectionBarHost);
 
   const gridHost = h('div', { class: 'module-grid' });
   host.appendChild(gridHost);
+  gridHost.addEventListener('contextmenu', onLoraContextMenu);
   renderCardsOnly(gridHost);
 }
 
@@ -65,20 +87,94 @@ function filteredItems() {
   });
 }
 
+function selectedLoraItems() {
+  return items.filter((it) => it.local_exists && it.file_path && selectedPaths.has(it.file_path));
+}
+
+function toggleSelection(path, gridHost) {
+  if (!path || actionBusy) return;
+  if (selectedPaths.has(path)) selectedPaths.delete(path);
+  else selectedPaths.add(path);
+  renderCardsOnly(gridHost);
+}
+
+function renderSelectionBar(gridHost) {
+  if (!selectionBarHost) return;
+  clear(selectionBarHost);
+  const targets = selectedLoraItems();
+  if (!targets.length) return;
+
+  const visibleLocalPaths = filteredItems().filter((it) => it.local_exists && it.file_path).map((it) => it.file_path);
+  const allVisibleSelected = visibleLocalPaths.length > 0 && visibleLocalPaths.every((p) => selectedPaths.has(p));
+
+  selectionBarHost.appendChild(h('div', { class: 'batch-bar lora-batch-bar' },
+    h('span', { class: 'batch-stat', text: `已选 ${targets.length} 个 LoRA` }),
+    h('span', { class: 'toolbar-spacer' }),
+    h('button', {
+      class: 'button',
+      text: allVisibleSelected ? '取消全选' : '全选当前结果',
+      disabled: actionBusy || visibleLocalPaths.length === 0,
+      on: {
+        click: () => {
+          if (allVisibleSelected) visibleLocalPaths.forEach((p) => selectedPaths.delete(p));
+          else visibleLocalPaths.forEach((p) => selectedPaths.add(p));
+          renderCardsOnly(gridHost);
+        },
+      },
+    }),
+    h('button', {
+      class: 'button',
+      text: '取消选择',
+      disabled: actionBusy,
+      on: {
+        click: () => {
+          selectedPaths.clear();
+          renderCardsOnly(gridHost);
+        },
+      },
+    }),
+    h('button', {
+      class: 'button danger',
+      text: actionBusy ? '处理中…' : `删除选中（${targets.length}）`,
+      disabled: actionBusy,
+      on: { click: () => void deleteLoraTargets(targets) },
+    })));
+}
+
 function renderCardsOnly(gridHost) {
   clear(gridHost);
   const list = filteredItems();
   if (!list.length) {
     gridHost.appendChild(h('div', { class: 'empty-panel', text: '没有匹配的 LoRA 记录' }));
+    renderSelectionBar(gridHost);
     return;
   }
   for (const it of list) {
-    const card = h('article', { class: 'module-card lora-card' });
+    const selected = Boolean(it.file_path && selectedPaths.has(it.file_path));
+    const card = h('article', {
+      class: `module-card lora-card${selected ? ' is-selected' : ''}`,
+      'data-file-path': it.file_path || '',
+    });
+
+    const coverWrap = h('div', { class: 'module-card-cover-wrap' });
     if (it.cover_path) {
-      card.appendChild(h('img', { class: 'module-card-cover', src: thumbnailUrl({ fullpath: it.cover_path, date: '' }, 420), loading: 'lazy', alt: it.title }));
+      coverWrap.appendChild(h('img', { class: 'module-card-cover', src: thumbnailUrl({ fullpath: it.cover_path, date: '' }, 420), loading: 'lazy', alt: it.title }));
     } else {
-      card.appendChild(h('div', { class: 'module-card-cover is-empty', text: '暂无本地代表图' }));
+      coverWrap.appendChild(h('div', { class: 'module-card-cover is-empty', text: '暂无本地代表图' }));
     }
+    if (it.local_exists && it.file_path) {
+      const checkbox = h('input', {
+        type: 'checkbox',
+        checked: selected,
+        'aria-label': `选择 ${it.title}`,
+        on: {
+          click: (e) => e.stopPropagation(),
+          change: () => toggleSelection(it.file_path, gridHost),
+        },
+      });
+      coverWrap.appendChild(h('label', { class: 'lora-select-check', title: '选择后可批量删除' }, checkbox));
+    }
+    card.appendChild(coverWrap);
 
     const body = h('div', { class: 'module-card-body' });
     body.appendChild(h('div', { class: 'module-card-badges' },
@@ -117,6 +213,111 @@ function renderCardsOnly(gridHost) {
     body.appendChild(actions);
     card.appendChild(body);
     gridHost.appendChild(card);
+  }
+  renderSelectionBar(gridHost);
+}
+
+function onLoraContextMenu(event) {
+  const cardEl = event.target?.closest?.('.lora-card[data-file-path]');
+  if (!cardEl) return;
+  const path = cardEl.dataset.filePath;
+  const target = items.find((it) => it.file_path === path && it.local_exists);
+  if (!target) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  const gridHost = elements.lorasView?.querySelector('.module-grid');
+  if (!selectedPaths.has(path)) {
+    selectedPaths.clear();
+    selectedPaths.add(path);
+    if (gridHost) renderCardsOnly(gridHost);
+  }
+  const targets = selectedLoraItems();
+  showContextMenu(event.clientX, event.clientY, buildLoraMenuItems(targets), 'LoRA 操作菜单');
+}
+
+function buildLoraMenuItems(targets) {
+  const multi = targets.length > 1;
+  const first = targets[0];
+  const menuItems = [{
+    header: multi ? `已选 ${targets.length} 个 LoRA` : first.file_name,
+    title: multi ? `${targets.length} 个本地权重文件` : first.file_path,
+  }];
+  if (!multi) {
+    menuItems.push({ label: '打开所在文件夹', action: () => openLoraFolder(first) });
+  }
+  menuItems.push({ separator: true });
+  menuItems.push({
+    label: multi ? `移入回收站（${targets.length} 个）` : '移入回收站',
+    danger: true,
+    action: () => deleteLoraTargets(targets),
+  });
+  return menuItems;
+}
+
+async function openLoraFolder(it) {
+  try {
+    await openImageFolder(it.file_path);
+  } catch (e) {
+    showToast(`打开文件夹失败：${e.message}`);
+  }
+}
+
+function loraFilePaths(it) {
+  if (Array.isArray(it.file_paths) && it.file_paths.length) return [...new Set(it.file_paths.filter(Boolean))];
+  return it.file_path ? [it.file_path] : [];
+}
+
+async function deleteLoraTargets(targets) {
+  if (actionBusy || !targets.length) return;
+  const paths = [...new Set(targets.flatMap(loraFilePaths))];
+  if (!paths.length) return;
+  if (paths.length > 100) {
+    showToast('单次最多删除 100 个权重文件，请减少选择或分批处理');
+    return;
+  }
+
+  const totalMb = targets.reduce((sum, it) => {
+    const value = Number(it.total_size_mb ?? it.size_mb ?? 0);
+    return sum + (Number.isFinite(value) ? value : 0);
+  }, 0).toFixed(1);
+  const previewNames = paths.slice(0, 5)
+    .map((p) => `· ${String(p).split(/[\\/]/).pop()}`)
+    .join('\n');
+  const moreCount = paths.length - Math.min(5, paths.length);
+  const fileText = previewNames + (moreCount > 0 ? `\n· 另有 ${moreCount} 个文件…` : '');
+  const scopeText = paths.length === targets.length
+    ? `选中的 ${targets.length} 个 LoRA 权重文件`
+    : `选中的 ${targets.length} 个 LoRA 卡片，共 ${paths.length} 个本地权重文件（含同名副本）`;
+  const message = [
+    `确定把${scopeText}移入 Windows 回收站吗？`,
+    '',
+    fileText,
+    `合计约 ${totalMb} MB。`,
+    '',
+    '可在系统回收站中还原；已生成图片里的 LoRA 标签、使用统计和卡片备注不会被删除。',
+  ].join('\n');
+
+  if (!await askConfirm(message, `删除 LoRA 权重（${targets.length}）`, `移入回收站（${targets.length}）`)) return;
+
+  actionBusy = true;
+  const gridHost = elements.lorasView?.querySelector('.module-grid');
+  if (gridHost) renderSelectionBar(gridHost);
+  try {
+    const res = await deleteLoraFiles(paths, true);
+    const errors = Array.isArray(res.errors) ? res.errors : [];
+    selectedPaths.clear();
+    if (errors.length) {
+      showToast(`已移入回收站 ${Number(res.deleted_count || 0)} 个，${errors.length} 个失败：${errors[0]}`);
+    } else {
+      showToast(`已把 ${Number(res.deleted_count || paths.length)} 个 LoRA 权重文件移入回收站`);
+    }
+    await loadLorasView();
+  } catch (e) {
+    showToast(`删除 LoRA 失败：${e.message}`);
+  } finally {
+    actionBusy = false;
+    if (gridHost && document.body.contains(gridHost)) renderSelectionBar(gridHost);
   }
 }
 
