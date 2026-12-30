@@ -295,6 +295,7 @@ async function deleteLoraTargets(targets) {
     const fileText = previewNames + (moreCount > 0 ? `\n· 另有 ${moreCount} 个文件…` : '');
     const message = [
       `仅删除本地 LoRA 权重文件（.safetensors），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。`,
+      `若该 LoRA 仍被图片或卡片引用，卡片会保留为「缺权重文件」历史记录，用图与备注仍可查看。`,
       '',
       `待删除 ${previewFiles.length} 个权重文件：`,
       fileText,
@@ -312,7 +313,7 @@ async function deleteLoraTargets(targets) {
     if (errors.length) {
       showToast(`已仅移入系统回收站 ${Number(res.deleted_count || 0)} 个，${errors.length} 个失败：${errors[0]}`);
     } else {
-      showToast(`已仅将 ${Number(res.deleted_count || previewPaths.length)} 个 LoRA 权重文件移入 Windows 系统回收站；已生成图片和历史记录保留`);
+      showToast(`已仅将 ${Number(res.deleted_count || previewPaths.length)} 个 LoRA 权重文件移入 Windows 系统回收站；已生成图片和历史记录保留，被引用的卡片会显示为「缺权重文件」`);
     }
     await loadLorasView();
   } catch (e) {

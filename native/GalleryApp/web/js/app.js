@@ -496,7 +496,6 @@ function bindEvents() {
   });
 
   document.getElementById('drillBackBtn')?.addEventListener('click', drillBack);
-  document.getElementById('focusModeBtn')?.addEventListener('click', () => setFocusMode(!state.focusMode));
   document.getElementById('openSettingsBtn')?.addEventListener('click', () => { void openSettingsDialog(); });
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
     document.body.classList.toggle('dark');

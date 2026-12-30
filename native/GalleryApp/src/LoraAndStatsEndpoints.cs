@@ -134,6 +134,18 @@ public static class LoraAndStatsEndpoints
                 }
             }
 
+            if (deleted.Count > 0)
+            {
+                string names = string.Join("; ", deleted.Take(10).Select(p => Path.GetFileName(p) ?? p));
+                string more = deleted.Count > 10 ? $"; +{deleted.Count - 10} more" : "";
+                AppPaths.Log($"LoRA weights moved to recycle bin: count={deleted.Count}, files=[{names}{more}]; scope=lora_weights_only, images_deleted=0");
+            }
+            if (errors.Count > 0)
+            {
+                string firstErrors = string.Join("; ", errors.Take(3));
+                AppPaths.Log($"LoRA weight delete errors: count={errors.Count}, first=[{firstErrors}]");
+            }
+
             await WriteJsonAsync(ctx, new
             {
                 ok = errors.Count == 0,
