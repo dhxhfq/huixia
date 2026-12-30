@@ -16,9 +16,15 @@
 /* 统一固定操作栏：各视图顶部筛选/操作条滚动时吸附在内容区顶部，同源面板、圆角、阴影与间距 */
 .gallery-quickbar,
 .sticky-ops {
-  position: sticky; top: 0; z-index: 30;
+  position: sticky; top: calc(-1 * var(--workspace-pad-top, 12px)); z-index: 30;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: var(--shadow);
+  transition: border-radius .12s var(--motion-ease), border-color .12s var(--motion-ease);
+}
+/* 吸附时与顶栏无缝衔接：去掉顶部圆角与上边框，避免卡片从缝隙或圆角处露出 */
+.gallery-quickbar.is-stuck,
+.sticky-ops.is-stuck {
+  border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: transparent;
 }
 .sticky-ops { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin: 0 0 12px; }
 .sticky-ops > .module-toolbar,

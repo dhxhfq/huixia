@@ -94,16 +94,22 @@ try {
     const content = document.getElementById('workspaceContent');
     const bar = document.getElementById('statusFilterBar');
     const pos = getComputedStyle(bar).position;
+    const restDelta = Math.round(bar.getBoundingClientRect().top - content.getBoundingClientRect().top);
     content.scrollTop = 600;
-    await sleep(120);
+    await sleep(160);
     const topDelta = Math.round(bar.getBoundingClientRect().top - content.getBoundingClientRect().top);
+    const stuck = bar.classList.contains('is-stuck');
+    const topRadius = getComputedStyle(bar).borderTopLeftRadius;
     const scrolled = content.scrollTop;
     content.scrollTop = 0;
-    await sleep(80);
-    return { pos, topDelta, scrolled };
+    await sleep(100);
+    const unstuck = !bar.classList.contains('is-stuck');
+    return { pos, topDelta, scrolled, restDelta, stuck, unstuck, topRadius };
   })()`);
   if (results.stickyGallery?.pos !== 'sticky' || results.stickyGallery.scrolled < 50
-    || results.stickyGallery.topDelta < 8 || results.stickyGallery.topDelta > 16) {
+    || results.stickyGallery.topDelta < 0 || results.stickyGallery.topDelta > 2
+    || results.stickyGallery.restDelta < 8 || !results.stickyGallery.stuck
+    || !results.stickyGallery.unstuck || results.stickyGallery.topRadius !== '0px') {
     throw new Error('gallery sticky quickbar failed: ' + JSON.stringify(results.stickyGallery));
   }
 

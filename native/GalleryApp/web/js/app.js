@@ -332,6 +332,24 @@ function showShortcutsHelp() {
   });
 }
 
+let stickyOpsRaf = 0;
+function scheduleStickyOpsUpdate() {
+  if (stickyOpsRaf) return;
+  stickyOpsRaf = requestAnimationFrame(() => {
+    stickyOpsRaf = 0;
+    updateStickyOpsState();
+  });
+}
+function updateStickyOpsState() {
+  const content = elements.workspaceContent;
+  if (!content) return;
+  const contentTop = content.getBoundingClientRect().top;
+  for (const el of content.querySelectorAll('.sticky-ops, .gallery-quickbar')) {
+    if (!el.getClientRects().length) { el.classList.remove('is-stuck'); continue; }
+    el.classList.toggle('is-stuck', el.getBoundingClientRect().top <= contentTop + 0.5);
+  }
+}
+
 function bindEvents() {
   initConfirm();
   initBatch({ render: () => { renderLoadedFiles(); updateBatchUI(); }, loadImages, updateRecycleCount, openImage });
@@ -397,6 +415,10 @@ function bindEvents() {
   elements.scope.addEventListener('change', () => { state.selectedPaths.clear(); void loadImages(); });
 
   elements.loadMoreBtn.addEventListener('click', () => { void loadImages({ append: true }); });
+  elements.workspaceContent.addEventListener('scroll', scheduleStickyOpsUpdate, { passive: true });
+  new MutationObserver(scheduleStickyOpsUpdate).observe(elements.workspaceContent, { childList: true, subtree: true });
+  window.addEventListener('resize', scheduleStickyOpsUpdate);
+  scheduleStickyOpsUpdate();
   elements.workspaceContent.addEventListener('scroll', () => {
     const el = elements.workspaceContent;
     if (el && state.hasMore && !state.groups && state.mode !== 'recycle' && el.scrollHeight - el.scrollTop - el.clientHeight < 400) {
