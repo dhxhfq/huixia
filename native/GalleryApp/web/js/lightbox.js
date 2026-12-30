@@ -1,5 +1,5 @@
 import { deleteFiles, getImageInfo, getRecycleDirAsync, imageUrl, isImageFavorite, moveFiles, rebuildIndex, toggleFavorite } from './api.js';
-import { parseGenInfo, parseParameterPairs } from './metadata.js';
+import { parseGenInfo, parseLoraCombos, parseParameterPairs } from './metadata.js';
 import { askConfirm, elements, hideLightbox, renderMetadata, setFavoriteButton, showLightbox, showToast, updateCardFavorite } from './view.js';
 import { currentFile, getOriginMap, refreshOriginMap, state } from './state.js';
 import { loadInspectorForFile } from './inspector.js';
@@ -189,7 +189,10 @@ export function initLightbox(hooks) {
 
 function displayImageInfo(rawText) {
   const parsed = parseGenInfo(rawText);
-  renderMetadata({ ...parsed, parameterPairs: parseParameterPairs(parsed.parameters) });
+  const parameterPairs = parseParameterPairs(parsed.parameters);
+  const loraSummary = parseLoraCombos(parsed.positive);
+  if (loraSummary) parameterPairs.unshift(['LoRA 使用情况', loraSummary]);
+  renderMetadata({ ...parsed, parameterPairs });
 }
 
 export async function openImage(index) {

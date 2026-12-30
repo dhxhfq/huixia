@@ -42,3 +42,20 @@ export function parseParameterPairs(text) {
       : [part, ''];
   });
 }
+
+// 从提示词里的 <lora:名称:权重> 提取该图片实际使用的 LoRA 列表。
+// 叠加使用多个 LoRA 属于这张图片的组合关系，只在图片详情里说明，不参与 LoRA 库建卡。
+export function parseLoraCombos(text) {
+  const list = [];
+  const re = /<lora:([^:>]+)(?::([\d.]+))?>/gi;
+  let match;
+  while ((match = re.exec(String(text || ''))) !== null) {
+    let name = (match[1] || '').replace(/\\/g, '/').split('/').pop() || '';
+    name = name.replace(/\.(safetensors|ckpt|pt|bin)$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const weight = match[2] || '';
+    list.push(weight ? `${name}（权重 ${weight}）` : name);
+  }
+  if (!list.length) return '';
+  return (list.length > 1 ? `叠加使用 ${list.length} 个：` : '') + list.join(' + ');
+}

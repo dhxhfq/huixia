@@ -56,16 +56,15 @@ function renderToolbarAndCards(host) {
   const modeSel = h('select', {
     on: { change: (e) => { filterMode = e.target.value; renderCardsOnly(gridHost); } },
   },
-    h('option', { value: 'all', text: '全部（本地权重 + 图片提及）', selected: filterMode === 'all' }),
-    h('option', { value: 'local', text: '只看本地已有权重文件', selected: filterMode === 'local' }),
-    h('option', { value: 'missing', text: '只看本地缺权重的 LoRA', selected: filterMode === 'missing' }),
+    h('option', { value: 'all', text: '全部本地 LoRA', selected: filterMode === 'all' }),
     h('option', { value: 'fav', text: '只看收藏的 LoRA', selected: filterMode === 'fav' }));
+  if (filterMode !== 'all' && filterMode !== 'fav') filterMode = 'all';
   modeSel.value = filterMode;
 
   const toolbar = h('div', { class: 'module-toolbar' },
     searchInput, modeSel,
     h('button', { class: 'button', text: '↻ 重新扫描', on: { click: () => void loadLorasView() } }),
-    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。勾选或右键本地权重卡片只能删除 LoRA 权重文件本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。'));
+    infoTip('LoRA 库按本地实际存在的 .safetensors 权重生成卡片，同名文件放在多个目录会合并为一张。图片叠加使用多个 LoRA 只计入各卡片用图数，不会新建 LoRA 卡片；叠加关系在图片详情中查看，引用了缺失权重时在「使用统计 → 模型 / LoRA 健康检查」中提示。别名、触发词、备注和封面只保存在绘匣本地数据库，不会修改权重文件。勾选或右键卡片只能删除 LoRA 权重本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。'));
 
   selectionBarHost = h('div', { class: 'lora-selection-host' });
   host.appendChild(h('div', { class: 'sticky-ops ops-inline lora-ops' }, toolbar, selectionBarHost));
@@ -79,8 +78,6 @@ function renderToolbarAndCards(host) {
 function filteredItems() {
   const kw = searchKw.trim().toLowerCase();
   return items.filter((it) => {
-    if (filterMode === 'local' && !it.local_exists) return false;
-    if (filterMode === 'missing' && it.local_exists) return false;
     if (filterMode === 'fav' && !it.favorite) return false;
     if (!kw) return true;
     return `${it.title} ${it.key} ${it.file_name} ${it.trigger_words} ${it.notes} ${it.tags_text} ${it.header_note}`.toLowerCase().includes(kw);
@@ -178,8 +175,7 @@ function renderCardsOnly(gridHost) {
 
     const body = h('div', { class: 'module-card-body' });
     body.appendChild(h('div', { class: 'module-card-badges' },
-      h('span', { class: it.local_exists ? 'badge ok' : 'badge warn', text: it.local_exists ? `权重 ${it.size_mb}MB` : '缺权重文件' }),
-      it.local_exists ? null : infoTip('本地 LoRA 目录中未找到该权重文件（可能已被移走或删除）。卡片仅保留历史用图、标签与备注，不影响已生成图片；补回同名 .safetensors 后可恢复本地权重。'),
+      h('span', { class: 'badge ok', text: `权重 ${it.size_mb}MB` }),
       h('span', { class: 'badge info', text: `${it.usage_count} 张用图` }),
       it.favorite ? h('span', { class: 'badge ai', text: '♥ 收藏' }) : null));
     body.appendChild(h('h3', { class: 'module-card-title', text: it.title }));
@@ -296,7 +292,7 @@ async function deleteLoraTargets(targets) {
     const fileText = previewNames + (moreCount > 0 ? `\n· 另有 ${moreCount} 个文件…` : '');
     const message = [
       `仅删除本地 LoRA 权重文件（.safetensors），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。`,
-      `若该 LoRA 仍被图片或卡片引用，卡片会保留为「缺权重文件」历史记录，用图与备注仍可查看。`,
+      `删除后对应卡片会从 LoRA 库移除；已有图片与统计保留，补回同名权重后卡片会自动恢复，备注与用图数不丢失。`,
       '',
       `待删除 ${previewFiles.length} 个权重文件：`,
       fileText,
@@ -314,7 +310,7 @@ async function deleteLoraTargets(targets) {
     if (errors.length) {
       showToast(`已仅移入系统回收站 ${Number(res.deleted_count || 0)} 个，${errors.length} 个失败：${errors[0]}`);
     } else {
-      showToast(`已仅将 ${Number(res.deleted_count || previewPaths.length)} 个 LoRA 权重文件移入 Windows 系统回收站；已生成图片和历史记录保留，被引用的卡片会显示为「缺权重文件」`);
+      showToast(`已仅将 ${Number(res.deleted_count || previewPaths.length)} 个 LoRA 权重文件移入 Windows 系统回收站；对应卡片已从 LoRA 库移除，已生成图片与历史记录保留`);
     }
     await loadLorasView();
   } catch (e) {

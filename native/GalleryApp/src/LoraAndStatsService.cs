@@ -9,6 +9,9 @@ public static class LoraAndStatsService
 {
     public static List<Dictionary<string, object?>> BuildLoraLibrary(GalleryDb db)
     {
+        // LoRA 库的唯一主体是本地实际存在的权重文件：同名多目录副本合并为一张卡片。
+        // 图片标签只用于统计各卡片的使用次数与挑选代表封面，不会反过来凭空造出 LoRA 卡片；
+        // 叠加使用多个 LoRA 是图片侧的元数据关系，缺权重引用由图片详情与「使用统计 → 健康检查」提示。
         var dirs = db.GetLoraDirs().Where(Directory.Exists).ToList();
         var files = new List<(string Path, string FileName, string Stem, string Key, long Size)>();
         var opts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, AttributesToSkip = 0 };
@@ -35,9 +38,9 @@ public static class LoraAndStatsService
             kv => kv.Value.Sum(f => f.Size),
             StringComparer.OrdinalIgnoreCase);
 
-        // 一次 SQL 同时得到 LoRA 标签的图片使用次数与自动封面（最高评分、最新修改优先）
+        // 一次 SQL 同时得到各本地 LoRA 标签的图片使用次数与候选封面（最高评分、最新修改优先）。
         var usageCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var autoCovers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var coverCandidates = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         using (var conn = db.Open())
         using (var cmd = conn.CreateCommand())
         {
@@ -48,61 +51,59 @@ public static class LoraAndStatsService
                 LEFT JOIN images i ON i.path=it.image_path
                 LEFT JOIN asset_meta am ON am.image_path=i.path
                 WHERE t.type='lora'
-                ORDER BY COALESCE(am.rating,0) DESC, i.mtime DESC
+                ORDER BY COALESCE(am.rating,0) DESC, i.mtime DESC, i.path ASC
                 """;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
                 string name = r.GetString(0);
-                if (seen.Add(name)) usageCounts[name] = 0;
-                if (!r.IsDBNull(1)) usageCounts[name] = (usageCounts.TryGetValue(name, out int c) ? c : 0) + 1;
-                if (!r.IsDBNull(1) && !autoCovers.ContainsKey(name)) autoCovers[name] = r.GetString(1);
+                if (!localGroups.ContainsKey(name)) continue;
+                if (!usageCounts.ContainsKey(name)) usageCounts[name] = 0;
+                if (r.IsDBNull(1)) continue;
+                usageCounts[name]++;
+                string path = r.GetString(1);
+                if (!coverCandidates.TryGetValue(name, out var covers)) coverCandidates[name] = covers = new List<string>();
+                // 每张卡片只保留前 24 张高分候选图，用于在不重复的前提下分配自动封面。
+                if (covers.Count < 24 && !covers.Contains(path, StringComparer.OrdinalIgnoreCase)) covers.Add(path);
             }
         }
 
         var metaRows = new Dictionary<string, Dictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in db.GetAllLoraMetaRows()) if (row["key"] is string k) metaRows[k] = row;
 
-        var allKeys = new HashSet<string>(localGroups.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var k in usageCounts.Keys) allKeys.Add(k);
-        foreach (var k in metaRows.Keys) allKeys.Add(k);
-
-        var list = new List<Dictionary<string, object?>>();
-        foreach (string key in allKeys)
+        var entries = new List<(Dictionary<string, object?> Dto, bool HasManualCover, List<string> AutoCovers)>();
+        foreach (string key in localGroups.Keys)
         {
-            localGroups.TryGetValue(key, out var lf);
-            bool hasLocal = lf.Path != null;
-            string filePath = hasLocal ? (lf.Path ?? "") : "";
-            string fileName = hasLocal ? (lf.FileName ?? "") : "";
+            var lf = localGroups[key];
+            string filePath = lf.Path;
+            string fileName = lf.FileName;
 
             metaRows.TryGetValue(key, out var m);
             string S(string field) => m != null && m[field] is string s ? s : "";
             bool fav = m != null && m["favorite"] is true;
 
-            var headerMeta = hasLocal ? SafetensorsReader.ReadHeaderMetadata(filePath) : new Dictionary<string, string>();
+            var headerMeta = SafetensorsReader.ReadHeaderMetadata(filePath);
             string headerNote = SafetensorsReader.PickSummaryKey(headerMeta, "note", "ss_base_model_version", "modelspec.title");
             string headerVersion = SafetensorsReader.PickSummaryKey(headerMeta, "source_version", "modelspec.version", "ss_base_model_version");
 
-            string cover = S("cover_path");
-            if (string.IsNullOrWhiteSpace(cover) || !File.Exists(cover)) cover = autoCovers.GetValueOrDefault(key, "");
-
+            string manualCover = S("cover_path");
+            bool hasManualCover = !string.IsNullOrWhiteSpace(manualCover) && File.Exists(manualCover);
             int usage = usageCounts.GetValueOrDefault(key, 0);
             string alias = S("alias");
-            list.Add(new Dictionary<string, object?>
+            var dto = new Dictionary<string, object?>
             {
                 ["key"] = key,
-                ["title"] = !string.IsNullOrWhiteSpace(alias) ? alias : (hasLocal ? lf.Stem : key),
+                ["title"] = !string.IsNullOrWhiteSpace(alias) ? alias : lf.Stem,
                 ["alias"] = alias,
                 ["file_name"] = fileName,
                 ["file_path"] = filePath,
-                ["file_paths"] = hasLocal ? localPaths.GetValueOrDefault(key) ?? new List<string>() : new List<string>(),
-                ["local_exists"] = hasLocal,
-                ["copies"] = hasLocal ? copyCounts.GetValueOrDefault(key, 1) : 0,
-                ["size_mb"] = hasLocal ? Math.Round(lf.Size / 1024.0 / 1024.0, 1) : 0,
-                ["total_size_mb"] = hasLocal ? Math.Round(totalSizes.GetValueOrDefault(key) / 1024.0 / 1024.0, 1) : 0,
+                ["file_paths"] = localPaths.GetValueOrDefault(key) ?? new List<string>(),
+                ["local_exists"] = true,
+                ["copies"] = copyCounts.GetValueOrDefault(key, 1),
+                ["size_mb"] = Math.Round(lf.Size / 1024.0 / 1024.0, 1),
+                ["total_size_mb"] = Math.Round(totalSizes.GetValueOrDefault(key) / 1024.0 / 1024.0, 1),
                 ["usage_count"] = usage,
-                ["cover_path"] = cover,
+                ["cover_path"] = hasManualCover ? manualCover : "",
                 ["trigger_words"] = S("trigger_words"),
                 ["notes"] = S("notes"),
                 ["favorite"] = fav,
@@ -110,15 +111,34 @@ public static class LoraAndStatsService
                 ["header_note"] = headerNote,
                 ["header_version"] = headerVersion,
                 ["metadata_count"] = headerMeta.Count,
-            });
+            };
+            entries.Add((dto, hasManualCover, coverCandidates.GetValueOrDefault(key) ?? new List<string>()));
         }
 
-        return list
-            .OrderByDescending(x => (bool)x["favorite"]!)
-            .ThenByDescending(x => (bool)x["local_exists"]!)
-            .ThenByDescending(x => (int)x["usage_count"]!)
-            .ThenBy(x => (string)x["title"]!, StringComparer.OrdinalIgnoreCase)
+        var ordered = entries
+            .OrderByDescending(x => (bool)x.Dto["favorite"]!)
+            .ThenByDescending(x => (int)x.Dto["usage_count"]!)
+            .ThenBy(x => (string)x.Dto["title"]!, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        // 自动封面尽量不重复：同一张图叠加多个 LoRA 时，优先让后来卡片顺延到下一张代表图。
+        var usedAutoCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in ordered)
+        {
+            string? manual = (string?)entry.Dto["cover_path"];
+            if (entry.HasManualCover && !string.IsNullOrWhiteSpace(manual)) usedAutoCovers.Add(manual);
+        }
+        foreach (var entry in ordered)
+        {
+            if (entry.HasManualCover) continue;
+            string chosen = entry.AutoCovers.FirstOrDefault(c => !usedAutoCovers.Contains(c))
+                ?? entry.AutoCovers.FirstOrDefault()
+                ?? "";
+            entry.Dto["cover_path"] = chosen;
+            if (chosen.Length > 0) usedAutoCovers.Add(chosen);
+        }
+
+        return ordered.Select(x => x.Dto).ToList();
     }
 
     public static Dictionary<string, object?> BuildAnalytics(GalleryDb db)

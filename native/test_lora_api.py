@@ -167,9 +167,79 @@ def verify_dotted_lora_tag_parsing(tag: str):
         Image.new("RGB", (64, 64), (40, 80, 120)).save(probe, pnginfo=meta)
         req("/db/update_image_data", "POST", {})
         keys = {x.get("key") for x in req("/api/loras")[1].get("loras", [])}
-        assert expected in keys, f"带点 LoRA 名被截断，未找到标签 {expected!r}"
-        assert truncated not in keys, f"出现截断幻影 LoRA 标签 {truncated!r}"
-        print("[OK] LoRA 标签解析：带版本点名称保持完整且不产生幻影标签")
+        assert expected not in keys, "图片提到了本地不存在的权重，不应在 LoRA 库凭空生成卡片"
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            names = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT t.name FROM tags t JOIN image_tags it ON it.tag_id=t.id JOIN images i ON i.path=it.image_path "
+                    "WHERE i.path=? AND t.type='lora'",
+                    (probe,),
+                )
+            }
+        finally:
+            conn.close()
+        assert expected in names, f"带点 LoRA 名被截断，图片缺少标签 {expected!r}: {names}"
+        assert truncated not in names, f"出现截断幻影 LoRA 标签 {truncated!r}: {names}"
+        print("[OK] LoRA 标签解析：带版本点名称保持完整、不产生幻影标签，也不会把图片引用当成 LoRA 卡片")
+    finally:
+        try:
+            if os.path.exists(probe):
+                os.remove(probe)
+            req("/db/update_image_data", "POST", {})
+        except Exception:
+            pass
+
+
+def verify_stacked_loras_do_not_create_extra_card(tag: str, lora_dir: str):
+    """同一张图片叠加使用两个本地 LoRA：标签分别归属两个 LoRA，不额外生成组合卡片。"""
+    settings = req("/global_setting")[1]
+    target_dir = settings["extra_paths"][-1]["path"]
+    probe = os.path.join(target_dir, f"huixia_stacked_loras_{tag}.png")
+    a_file = os.path.join(lora_dir, f"huixia_stack_{tag}_a.safetensors")
+    b_file = os.path.join(lora_dir, f"huixia_stack_{tag}_b.safetensors")
+    with open(a_file, "wb") as f:
+        f.write(b"HUIXIA_STACK_A")
+    with open(b_file, "wb") as f:
+        f.write(b"HUIXIA_STACK_B")
+    prompt = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "fixture_base.safetensors"}},
+        "2": {"class_type": "LoraLoader", "inputs": {"model": ["1", 0], "lora_name": os.path.basename(a_file), "strength_model": 0.6}},
+        "3": {"class_type": "LoraLoader", "inputs": {"model": ["2", 0], "lora_name": os.path.basename(b_file), "strength_model": 0.8}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "stacked lora probe", "clip": ["1", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "low quality", "clip": ["1", 0]}},
+        "6": {"class_type": "EmptyLatentImage", "inputs": {"width": 64, "height": 64, "batch_size": 1}},
+        "7": {"class_type": "KSampler", "inputs": {
+            "seed": 1, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0,
+            "model": ["3", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0],
+        }},
+    }
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("prompt", json.dumps(prompt, ensure_ascii=False))
+    try:
+        Image.new("RGB", (64, 64), (120, 80, 40)).save(probe, pnginfo=meta)
+        req("/db/update_image_data", "POST", {})
+        loras = req("/api/loras")[1].get("loras", [])
+        keys = {x.get("key") for x in loras}
+        a_key = f"huixia stack {tag} a"
+        b_key = f"huixia stack {tag} b"
+        assert a_key in keys and b_key in keys, f"本地叠加 LoRA 卡片缺失: {keys}"
+        assert len(loras) == 3 and keys == {f"huixia lora {tag}", a_key, b_key}, f"LoRA 库应只按本地权重数量生成卡片，实际: {keys}"
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            names = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT t.name FROM tags t JOIN image_tags it ON it.tag_id=t.id JOIN images i ON i.path=it.image_path "
+                    "WHERE i.path=? AND t.type='lora'",
+                    (probe,),
+                )
+            }
+        finally:
+            conn.close()
+        assert {a_key, b_key} <= names and not any(" + " in n or f"{a_key} {b_key}" in n for n in names), f"叠加关系未按单 LoRA 记录: {names}"
+        print("[OK] 叠加使用两个 LoRA：图片分别记录两个 LoRA，不生成组合/额外卡片")
     finally:
         try:
             if os.path.exists(probe):
@@ -209,6 +279,10 @@ def main():
         assert float(listed.get("total_size_mb") or 0) >= 0, "LoRA DTO 未返回总大小"
         lora_key = listed["key"]
         usage_before = listed.get("usage_count", 0)
+        verify_stacked_loras_do_not_create_extra_card(tag, lora_dir)
+        # 叠加测试图清理后，卡片仍只对应本地权重。
+        listed = next((x for x in req("/api/loras")[1].get("loras", []) if x.get("file_path") == victim), None)
+        assert listed is not None, "叠加测试清理后原测试权重卡片应仍存在"
 
         # 写入卡片备注/触发词，验证删除权重后历史卡片数据仍然存在（只删权重，不删历史记录）。
         req("/api/loras/save", "POST", {
@@ -266,13 +340,24 @@ def main():
         assert after["sample_image"] == before["sample_image"] and os.path.isfile(after["sample_image"]), "已生成图片不应被删除"
 
         after_list = req("/api/loras")[1].get("loras", [])
-        kept = next((x for x in after_list if x.get("key") == lora_key), None)
-        assert kept is not None, "删除权重后历史 LoRA 卡片记录应保留"
-        assert kept.get("local_exists") is False, kept
-        assert kept.get("alias") == "测试别名保留" and kept.get("notes") == "删除权重后应保留的备注", kept
-        assert kept.get("usage_count") == usage_before, kept
+        assert all(x.get("key") != lora_key for x in after_list), "删除权重后该 LoRA 卡片应从 LoRA 库移除"
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            kept_meta = conn.execute("SELECT alias, notes FROM lora_meta WHERE key=?", (lora_key,)).fetchone()
+        finally:
+            conn.close()
+        assert kept_meta == ("测试别名保留", "删除权重后应保留的备注"), f"删除权重不应删除卡片备注元数据: {kept_meta}"
 
-        print("[OK] LoRA 删除：列表识别、二次确认协议、目录/扩展名/缺失/目录拦截、仅删权重（系统回收站）、图片与历史记录保留")
+        # 重新放回同名权重：卡片应自动恢复，备注与用图数保留。
+        with open(victim, "wb") as f:
+            f.write(b"HUIXIA_TEST_LORA_RESTORED")
+        restored_list = req("/api/loras")[1].get("loras", [])
+        restored = next((x for x in restored_list if x.get("key") == lora_key), None)
+        assert restored is not None and restored.get("local_exists") is True, "补回同名权重后卡片应恢复"
+        assert restored.get("alias") == "测试别名保留" and restored.get("notes") == "删除权重后应保留的备注", restored
+        assert restored.get("usage_count") == usage_before, restored
+
+        print("[OK] LoRA 删除：列表识别、二次确认协议、目录/扩展名/缺失/目录拦截、仅删权重（系统回收站）、图片与历史记录保留、卡片按本地权重增删")
     finally:
         purge_test_recycle_item(victim_name)
         if lora_key:

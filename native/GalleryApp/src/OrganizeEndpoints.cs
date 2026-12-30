@@ -149,20 +149,32 @@ public static class OrganizeEndpoints
             }
             checkpoints ??= new List<string>();
             loras ??= new List<string>();
-            bool Match(string name, List<string> options)
+            // 标签侧保存的是去掉目录与扩展名的名称（LoRA 还会把 -/_ 归一为空格），
+            // ComfyUI /object_info 返回的是原始相对路径文件名；两侧必须按同一口径归一后比较，
+            // 否则会把全部模型/LoRA 误报为缺失。
+            static string StripPathAndExt(string raw, bool cleanLora)
             {
-                string n = name.Replace('\\', '/').Trim();
-                if (n.Length == 0) return true;
+                string s = (raw ?? "").Replace('\\', '/').Trim();
+                int slash = s.LastIndexOf('/');
+                if (slash >= 0) s = s[(slash + 1)..];
+                foreach (string ext in new[] { ".safetensors", ".ckpt", ".pt", ".bin", ".gguf", ".pth" })
+                {
+                    if (s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) { s = s[..^ext.Length]; break; }
+                }
+                return cleanLora ? MetadataParser.CleanLoraTagName(s) : s.Trim();
+            }
+            static bool Match(string name, List<string> options, bool cleanLora)
+            {
+                string key = StripPathAndExt(name, cleanLora);
+                if (key.Length == 0) return true;
                 foreach (string o in options)
                 {
-                    if (string.Equals(o, n, StringComparison.OrdinalIgnoreCase)) return true;
-                    if (o.EndsWith("/" + n, StringComparison.OrdinalIgnoreCase)) return true;
-                    if (n.EndsWith("/" + o, StringComparison.OrdinalIgnoreCase)) return true;
+                    if (string.Equals(StripPathAndExt(o, cleanLora), key, StringComparison.OrdinalIgnoreCase)) return true;
                 }
                 return false;
             }
-            var models = counts.Where(c => c.Type == "Model").Select(c => new { name = c.Name, count = c.Count, missing = !Match(c.Name, checkpoints) }).ToList();
-            var loraList = counts.Where(c => c.Type == "lora").Select(c => new { name = c.Name, count = c.Count, missing = !Match(c.Name, loras) }).ToList();
+            var models = counts.Where(c => c.Type == "Model").Select(c => new { name = c.Name, count = c.Count, missing = !Match(c.Name, checkpoints, false) }).ToList();
+            var loraList = counts.Where(c => c.Type == "lora").Select(c => new { name = c.Name, count = c.Count, missing = !Match(c.Name, loras, true) }).ToList();
             int missing = models.Count(m => m.missing) + loraList.Count(l => l.missing);
             await WriteJsonAsync(ctx, new
             {
