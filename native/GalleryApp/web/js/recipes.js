@@ -25,10 +25,10 @@ export async function loadRecipesView() {
   const host = elements.recipesView;
   if (!host) return;
   clear(host);
-  const stickyOps = h('div', { class: 'sticky-ops' });
-  stickyOps.appendChild(h('div', { class: 'snippet-cat-tabs' },
-    h('button', { class: `button${tab === 'recipes' ? ' button-primary' : ''}`, text: '配方库（提示词+参数+LoRA）', on: { click: () => { tab = 'recipes'; void loadRecipesView(); } } }),
-    h('button', { class: `button${tab === 'snippets' ? ' button-primary' : ''}`, text: '提示词片段拼接', on: { click: () => { tab = 'snippets'; void loadRecipesView(); } } })));
+  const stickyOps = h('div', { class: 'sticky-ops ops-inline recipes-ops' });
+  stickyOps.appendChild(h('div', { class: 'snippet-cat-tabs tab-seg' },
+    h('button', { class: `button${tab === 'recipes' ? ' button-primary' : ''}`, text: '配方库', on: { click: () => { tab = 'recipes'; void loadRecipesView(); } } }),
+    h('button', { class: `button${tab === 'snippets' ? ' button-primary' : ''}`, text: '提示词片段', on: { click: () => { tab = 'snippets'; void loadRecipesView(); } } })));
   host.appendChild(stickyOps);
   const content = h('div', { class: 'recipes-content' });
   host.appendChild(content);
@@ -38,9 +38,9 @@ export async function loadRecipesView() {
 }
 
 async function renderRecipesTab(host, stickyHost) {
-  const toolbar = h('div', { class: 'module-toolbar' },
+  const toolbar = h('div', { class: 'module-toolbar recipes-tools' },
     h('input', {
-      type: 'search', class: 'search-input-wide', style: 'max-width:280px;', placeholder: '搜索配方名 / 提示词 / LoRA / 备注', value: kw,
+      type: 'search', class: 'search-input-wide', placeholder: '搜索配方 / 提示词 / LoRA', value: kw,
       on: { input: (e) => { kw = e.target.value; debounceReload(); }, onkeydown: (e) => { if (e.key === 'Enter') void loadRecipesView(); } },
     }),
     h('button', { class: `button${favOnly ? ' button-primary' : ''}`, text: favOnly ? '♥ 只看收藏（已开）' : '只看收藏配方', on: { click: () => { favOnly = !favOnly; void loadRecipesView(); } } }),

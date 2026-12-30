@@ -86,7 +86,7 @@ function tabsMeta() {
 
 function render(host) {
   clear(host);
-  const toolbar = h('div', { class: 'module-toolbar' },
+  const toolbar = h('div', { class: 'module-toolbar dup-tools' },
     infoTip('只做分组找出来，不自动删。勾选不要的图后统一移到回收站，需二次确认。'),
     h('span', { class: 'toolbar-spacer' }),
     h('label', { style: 'display:flex;align-items:center;gap:6px;font-size:13px;' }, '近似判定：',
@@ -100,14 +100,14 @@ function render(host) {
   const sel = toolbar.querySelector('select');
   if (sel) sel.value = String(threshold);
 
-  const tabBar = h('div', { class: 'snippet-cat-tabs' });
+  const tabBar = h('div', { class: 'snippet-cat-tabs tab-seg' });
   for (const t of tabsMeta()) {
     tabBar.appendChild(h('button', {
       class: `button${activeTab === t.id ? ' button-primary' : ''}`, text: t.label,
       on: { click: () => { activeTab = t.id; render(host); } },
     }));
   }
-  host.appendChild(h('div', { class: 'sticky-ops' }, toolbar, tabBar));
+  host.appendChild(h('div', { class: 'sticky-ops ops-inline dup-ops' }, tabBar, toolbar));
   host.appendChild(h('div', { id: 'dupScanHint', class: 'module-card-meta', style: 'margin:4px 0 8px;' }));
   host.appendChild(h('div', { class: 'module-card-meta', style: 'margin:0 0 8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;' },
     h('span', { text: `已计算缩略图哈希 ${data.indexed_hashes ?? 0} 张` }),

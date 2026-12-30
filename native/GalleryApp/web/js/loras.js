@@ -50,7 +50,7 @@ function renderToolbarAndCards(host) {
   clear(host);
   const searchInput = h('input', {
     type: 'search', placeholder: '搜索名称 / 触发词 / 备注 / 标签', value: searchKw,
-    class: 'search-input-wide', style: 'max-width:300px;',
+    class: 'search-input-wide lora-search',
     on: { input: (e) => { searchKw = e.target.value; renderCardsOnly(gridHost); } },
   });
   const modeSel = h('select', {
@@ -68,7 +68,7 @@ function renderToolbarAndCards(host) {
     infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。勾选或右键本地权重卡片只能删除 LoRA 权重文件本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。'));
 
   selectionBarHost = h('div', { class: 'lora-selection-host' });
-  host.appendChild(h('div', { class: 'sticky-ops' }, toolbar, selectionBarHost));
+  host.appendChild(h('div', { class: 'sticky-ops ops-inline lora-ops' }, toolbar, selectionBarHost));
 
   const gridHost = h('div', { class: 'module-grid' });
   host.appendChild(gridHost);

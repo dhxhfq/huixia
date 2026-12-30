@@ -71,25 +71,26 @@
               <span class="info-tip title-info-tip" id="recycleTitleTip" tabindex="0" role="note" hidden
                 data-tip="回收站中的图片可恢复到原位置；永久删除仅对回收站文件开放，且需要二次确认。"></span>
             </div>
-            <span class="toolbar-spacer gallery-only-ctrl"></span>
             <div class="search-box gallery-only-ctrl">
               <input id="q" class="search-input-wide" type="search" placeholder="搜索图片…" aria-label="搜索图片" title='搜索文件名、提示词或备注（模糊匹配）；空格分隔多个词需同时包含。高级语法：, 同时含；; 任一含；! 排除；"" 精确词组。' />
               <button class="button button-primary" id="searchBtn" type="button" title="执行搜索（Enter）">搜索</button>
             </div>
-            <select id="sortSelect" class="gallery-only-ctrl" title="排序方式" aria-label="排序方式">
-              <option value="newest">最新在前</option>
-              <option value="oldest">最旧在前</option>
-              <option value="name_asc">名称 A→Z</option>
-              <option value="name_desc">名称 Z→A</option>
-              <option value="rating_desc">评分最高</option>
-              <option value="rating_asc">评分最低</option>
-              <option value="size_desc">文件最大</option>
-              <option value="size_asc">文件最小</option>
-              <option value="res_desc">分辨率最高</option>
-            </select>
-            <button class="button gallery-only-ctrl" id="filterToggleBtn" aria-pressed="false" title="展开更多筛选条件">筛选</button>
-            <button class="button gallery-only-ctrl" id="viewModeBtn" title="切换网格 / 列表视图">列表</button>
-            <button class="button gallery-only-ctrl" id="refreshBtn" title="立即扫描并同步新入库的图片">同步新图</button>
+            <div class="topbar-actions gallery-only-ctrl" role="group" aria-label="图库操作">
+              <select id="sortSelect" title="排序方式" aria-label="排序方式">
+                <option value="newest">最新在前</option>
+                <option value="oldest">最旧在前</option>
+                <option value="name_asc">名称 A→Z</option>
+                <option value="name_desc">名称 Z→A</option>
+                <option value="rating_desc">评分最高</option>
+                <option value="rating_asc">评分最低</option>
+                <option value="size_desc">文件最大</option>
+                <option value="size_asc">文件最小</option>
+                <option value="res_desc">分辨率最高</option>
+              </select>
+              <button class="button" id="filterToggleBtn" aria-pressed="false" title="展开更多筛选条件">筛选</button>
+              <button class="button" id="viewModeBtn" title="切换网格 / 列表视图">列表</button>
+              <button class="button" id="refreshBtn" title="立即扫描并同步新入库的图片">同步新图</button>
+            </div>
           </div>
 
           <div class="filter-panel" id="filterPanel" hidden>

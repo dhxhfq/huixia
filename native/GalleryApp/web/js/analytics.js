@@ -80,9 +80,7 @@ function renderAnalytics(host, a) {
 
 function renderHeader() {
   return h('div', { class: 'analytics-head' },
-    h('div', {},
-      h('h2', { text: '使用统计' }),
-      h('p', { class: 'analytics-sub', text: '按当前已索引图片汇总，点击图表条目可直接跳到对应图库结果。' })),
+    h('p', { class: 'analytics-sub', text: '按当前已索引图片汇总，点击图表条目可直接跳到对应图库结果。' }),
     h('button', { type: 'button', class: 'button analytics-refresh', text: '刷新统计', on: { click: () => void loadAnalyticsView() } }));
 }
 

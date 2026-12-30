@@ -81,7 +81,8 @@ try {
     const hasScan = section.innerHTML.includes('重新扫描哈希');
     const ops = section.querySelector('.sticky-ops');
     const stickyOps = !!ops && getComputedStyle(ops).position === 'sticky'
-      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs');
+      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs')
+      && ops.classList.contains('ops-inline') && !!ops.querySelector('.tab-seg');
     document.querySelector('#sideNav [data-view="album"]').click();
     await sleep(1000);
     return { visible, tabs, hasToolbar, hasScan, stickyOps };
@@ -95,20 +96,25 @@ try {
     const bar = document.getElementById('statusFilterBar');
     const pos = getComputedStyle(bar).position;
     const restDelta = Math.round(bar.getBoundingClientRect().top - content.getBoundingClientRect().top);
+    const fullBleed = Math.abs(bar.getBoundingClientRect().left - content.getBoundingClientRect().left) <= 1
+      && Math.abs(bar.getBoundingClientRect().width - content.clientWidth) <= 1;
     content.scrollTop = 600;
-    await sleep(160);
+    content.dispatchEvent(new Event('scroll'));
+    await sleep(80);
     const topDelta = Math.round(bar.getBoundingClientRect().top - content.getBoundingClientRect().top);
     const stuck = bar.classList.contains('is-stuck');
     const topRadius = getComputedStyle(bar).borderTopLeftRadius;
     const scrolled = content.scrollTop;
     content.scrollTop = 0;
-    await sleep(100);
+    content.dispatchEvent(new Event('scroll'));
+    await sleep(80);
     const unstuck = !bar.classList.contains('is-stuck');
-    return { pos, topDelta, scrolled, restDelta, stuck, unstuck, topRadius };
+    return { pos, topDelta, scrolled, restDelta, fullBleed, stuck, unstuck, topRadius };
   })()`);
   if (results.stickyGallery?.pos !== 'sticky' || results.stickyGallery.scrolled < 50
     || results.stickyGallery.topDelta < 0 || results.stickyGallery.topDelta > 2
-    || results.stickyGallery.restDelta < 8 || !results.stickyGallery.stuck
+    || results.stickyGallery.restDelta < 0 || results.stickyGallery.restDelta > 2
+    || !results.stickyGallery.fullBleed || !results.stickyGallery.stuck
     || !results.stickyGallery.unstuck || results.stickyGallery.topRadius !== '0px') {
     throw new Error('gallery sticky quickbar failed: ' + JSON.stringify(results.stickyGallery));
   }
@@ -133,7 +139,8 @@ try {
     document.getElementById('shortcutsCloseBtn').click();
     const ops = document.querySelector('#recipesView .sticky-ops');
     const stickyOps = !!ops && getComputedStyle(ops).position === 'sticky'
-      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs');
+      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs')
+      && ops.classList.contains('ops-inline') && !!ops.querySelector('.tab-seg');
     return { hasFillBtn: !!btn, hasCopyJson, preview, stickyOps };
   })()`);
   if (!results.recipeVars?.hasFillBtn || !results.recipeVars.hasCopyJson || !results.recipeVars.preview.includes('樱花') || results.recipeVars.preview.includes('{{主题}}') || !results.recipeVars.stickyOps) {
@@ -154,7 +161,7 @@ try {
       mainOverflowX: getComputedStyle(document.querySelector('#workspaceContent')).overflowX,
       stickyHead: (() => {
         const ops = document.querySelector('#analyticsView .sticky-ops');
-        return !!ops && getComputedStyle(ops).position === 'sticky' && !!ops.querySelector('.analytics-head');
+        return !!ops && getComputedStyle(ops).position === 'sticky' && !!ops.querySelector('.analytics-head') && !ops.querySelector('h2');
       })(),
     };
     if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0 || overview.mainOverflowX !== 'hidden' || !overview.stickyHead) {
@@ -252,6 +259,7 @@ try {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     const loraOps = document.querySelector('#lorasView .sticky-ops');
     const loraStickyOps = !!loraOps && getComputedStyle(loraOps).position === 'sticky'
+      && loraOps.classList.contains('ops-inline') && loraOps.classList.contains('lora-ops')
       && !!loraOps.querySelector('.module-toolbar') && !!loraOps.querySelector('.lora-selection-host');
 
     return {
@@ -304,7 +312,8 @@ try {
     }
     const text = panel?.innerText || '';
     const ops = document.querySelector('#refineView .sticky-ops');
-    const stickyHead = !!ops && getComputedStyle(ops).position === 'sticky' && !!ops.querySelector('.refine-page-head');
+    const stickyHead = !!ops && getComputedStyle(ops).position === 'sticky'
+      && !!ops.querySelector('.refine-page-head') && !ops.querySelector('h2');
     return { exists: !!panel, text: text.slice(0, 160), stickyHead };
   })()`);
   if (!results.queuePanel?.exists || !/ComfyUI|实时队列|未连接/.test(results.queuePanel.text) || !results.queuePanel.stickyHead) throw new Error('queue panel UI failed: ' + JSON.stringify(results.queuePanel));

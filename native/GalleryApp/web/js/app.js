@@ -344,9 +344,10 @@ function updateStickyOpsState() {
   const content = elements.workspaceContent;
   if (!content) return;
   const contentTop = content.getBoundingClientRect().top;
+  const scrolled = content.scrollTop > 0;
   for (const el of content.querySelectorAll('.sticky-ops, .gallery-quickbar')) {
     if (!el.getClientRects().length) { el.classList.remove('is-stuck'); continue; }
-    el.classList.toggle('is-stuck', el.getBoundingClientRect().top <= contentTop + 0.5);
+    el.classList.toggle('is-stuck', scrolled && el.getBoundingClientRect().top <= contentTop + 0.5);
   }
 }
 
@@ -415,7 +416,7 @@ function bindEvents() {
   elements.scope.addEventListener('change', () => { state.selectedPaths.clear(); void loadImages(); });
 
   elements.loadMoreBtn.addEventListener('click', () => { void loadImages({ append: true }); });
-  elements.workspaceContent.addEventListener('scroll', scheduleStickyOpsUpdate, { passive: true });
+  elements.workspaceContent.addEventListener('scroll', updateStickyOpsState, { passive: true });
   new MutationObserver(scheduleStickyOpsUpdate).observe(elements.workspaceContent, { childList: true, subtree: true });
   window.addEventListener('resize', scheduleStickyOpsUpdate);
   scheduleStickyOpsUpdate();
