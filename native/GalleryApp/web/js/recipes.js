@@ -25,17 +25,19 @@ export async function loadRecipesView() {
   const host = elements.recipesView;
   if (!host) return;
   clear(host);
-  const content = h('div', { class: 'recipes-content' });
-  host.appendChild(h('div', { class: 'snippet-cat-tabs' },
+  const stickyOps = h('div', { class: 'sticky-ops' });
+  stickyOps.appendChild(h('div', { class: 'snippet-cat-tabs' },
     h('button', { class: `button${tab === 'recipes' ? ' button-primary' : ''}`, text: '配方库（提示词+参数+LoRA）', on: { click: () => { tab = 'recipes'; void loadRecipesView(); } } }),
     h('button', { class: `button${tab === 'snippets' ? ' button-primary' : ''}`, text: '提示词片段拼接', on: { click: () => { tab = 'snippets'; void loadRecipesView(); } } })));
+  host.appendChild(stickyOps);
+  const content = h('div', { class: 'recipes-content' });
   host.appendChild(content);
 
-  if (tab === 'recipes') await renderRecipesTab(content);
-  else await renderSnippetsTab(content);
+  if (tab === 'recipes') await renderRecipesTab(content, stickyOps);
+  else await renderSnippetsTab(content, stickyOps);
 }
 
-async function renderRecipesTab(host) {
+async function renderRecipesTab(host, stickyHost) {
   const toolbar = h('div', { class: 'module-toolbar' },
     h('input', {
       type: 'search', class: 'search-input-wide', style: 'max-width:280px;', placeholder: '搜索配方名 / 提示词 / LoRA / 备注', value: kw,
@@ -45,7 +47,7 @@ async function renderRecipesTab(host) {
     h('button', { class: 'button button-primary', text: '＋新建配方', on: { click: () => void editRecipeFlow(null) } }),
     h('button', { class: 'button', text: '导入 JSON', on: { click: () => triggerImportFile() } }),
     h('button', { class: 'button', text: '导出全部到文件夹', on: { click: () => void exportAllFlow() } }));
-  host.appendChild(toolbar);
+  stickyHost.appendChild(toolbar);
 
   const grid = h('div', { class: 'module-grid' }, h('div', { class: 'module-card-meta', text: '正在加载配方…' }));
   host.appendChild(grid);
@@ -298,7 +300,7 @@ async function exportAllFlow() {
 }
 
 // ---- 提示词片段拼接器 ----
-async function renderSnippetsTab(host) {
+async function renderSnippetsTab(host, stickyHost) {
   clear(host);
   const composer = h('textarea', {
     rows: 4, class: 'inspector-comment', placeholder: '拼接区：点击下方片段的「＋插入」会把片段追加到这里，可用逗号或换行分隔。', style: 'font-size:14px;',
@@ -335,7 +337,7 @@ async function renderSnippetsTab(host) {
   const listHost = h('div');
   host.appendChild(h('div', { class: 'asset-inspector', style: 'padding:12px;' },
     h('div', { class: 'inspector-label', text: '提示词组合器（片段自由拼接）', style: 'margin-bottom:6px;display:block;' }), composer, compActions));
-  host.appendChild(tabsHost);
+  stickyHost.appendChild(tabsHost);
   host.appendChild(listHost);
 
   const data = await getSnippets('');

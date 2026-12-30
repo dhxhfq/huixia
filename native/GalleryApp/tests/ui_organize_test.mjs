@@ -79,11 +79,33 @@ try {
     const tabs = [...section.querySelectorAll('.snippet-cat-tabs button')].map((b) => b.textContent);
     const hasToolbar = !!section.querySelector('.module-toolbar');
     const hasScan = section.innerHTML.includes('重新扫描哈希');
+    const ops = section.querySelector('.sticky-ops');
+    const stickyOps = !!ops && getComputedStyle(ops).position === 'sticky'
+      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs');
     document.querySelector('#sideNav [data-view="album"]').click();
     await sleep(1000);
-    return { visible, tabs, hasToolbar, hasScan };
+    return { visible, tabs, hasToolbar, hasScan, stickyOps };
   })()`);
-  if (!results.duplicates?.visible || results.duplicates.tabs.length !== 3 || !results.duplicates.hasScan) throw new Error('duplicates view failed: ' + JSON.stringify(results.duplicates));
+  if (!results.duplicates?.visible || results.duplicates.tabs.length !== 3 || !results.duplicates.hasScan || !results.duplicates.stickyOps) throw new Error('duplicates view failed: ' + JSON.stringify(results.duplicates));
+
+  // 2.1 统一固定操作栏：相册工作流状态筛选条滚动时吸附在内容区顶部
+  results.stickyGallery = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const content = document.getElementById('workspaceContent');
+    const bar = document.getElementById('statusFilterBar');
+    const pos = getComputedStyle(bar).position;
+    content.scrollTop = 600;
+    await sleep(120);
+    const topDelta = Math.round(bar.getBoundingClientRect().top - content.getBoundingClientRect().top);
+    const scrolled = content.scrollTop;
+    content.scrollTop = 0;
+    await sleep(80);
+    return { pos, topDelta, scrolled };
+  })()`);
+  if (results.stickyGallery?.pos !== 'sticky' || results.stickyGallery.scrolled < 50
+    || results.stickyGallery.topDelta < 8 || results.stickyGallery.topDelta > 16) {
+    throw new Error('gallery sticky quickbar failed: ' + JSON.stringify(results.stickyGallery));
+  }
 
   // 3. 配方变量占位符填充 + 单条配方 JSON 复制按钮
   results.recipeVars = await evalJs(`(async () => {
@@ -103,9 +125,12 @@ try {
     await sleep(200);
     const preview = document.querySelector('#shortcutsBody textarea')?.value || '';
     document.getElementById('shortcutsCloseBtn').click();
-    return { hasFillBtn: !!btn, hasCopyJson, preview };
+    const ops = document.querySelector('#recipesView .sticky-ops');
+    const stickyOps = !!ops && getComputedStyle(ops).position === 'sticky'
+      && !!ops.querySelector('.module-toolbar') && !!ops.querySelector('.snippet-cat-tabs');
+    return { hasFillBtn: !!btn, hasCopyJson, preview, stickyOps };
   })()`);
-  if (!results.recipeVars?.hasFillBtn || !results.recipeVars.hasCopyJson || !results.recipeVars.preview.includes('樱花') || results.recipeVars.preview.includes('{{主题}}')) {
+  if (!results.recipeVars?.hasFillBtn || !results.recipeVars.hasCopyJson || !results.recipeVars.preview.includes('樱花') || results.recipeVars.preview.includes('{{主题}}') || !results.recipeVars.stickyOps) {
     throw new Error('recipe vars flow failed: ' + JSON.stringify(results.recipeVars));
   }
 
@@ -121,8 +146,12 @@ try {
       rankRows: document.querySelectorAll('#analyticsView .rank-row').length,
       duplicateTooltips: [...document.querySelectorAll('.info-tip')].filter((e) => e.hasAttribute('title')).length,
       mainOverflowX: getComputedStyle(document.querySelector('#workspaceContent')).overflowX,
+      stickyHead: (() => {
+        const ops = document.querySelector('#analyticsView .sticky-ops');
+        return !!ops && getComputedStyle(ops).position === 'sticky' && !!ops.querySelector('.analytics-head');
+      })(),
     };
-    if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0 || overview.mainOverflowX !== 'hidden') {
+    if (overview.kpiCount !== 4 || overview.trendCols !== 14 || overview.legendRows < 6 || overview.duplicateTooltips !== 0 || overview.mainOverflowX !== 'hidden' || !overview.stickyHead) {
       throw new Error('analytics overview layout failed: ' + JSON.stringify(overview));
     }
     const btn = [...document.querySelectorAll('#analyticsView button')].find((b) => b.textContent === '开始检查');
@@ -165,11 +194,18 @@ try {
         });
       const strayLarge = [...document.querySelectorAll('#lorasView input[type="checkbox"]')]
         .filter((i) => i.getBoundingClientRect().width > 24 || i.getBoundingClientRect().height > 24).length;
+      const appearanceNone = inputs.length > 0 && inputs.every((i) => getComputedStyle(i).appearance === 'none');
+      const labelsPlain = [...document.querySelectorAll('#lorasView .lora-select-check')].every((l) => {
+        const cs = getComputedStyle(l);
+        return cs.backgroundColor === 'rgba(0, 0, 0, 0)' && parseFloat(cs.borderTopWidth) === 0;
+      });
       return {
         onePerCard: perCard.length === visibleCards().length && perCard.every((n) => n === 1),
         maxInputSide: Math.round(maxInputSide * 10) / 10,
         strayLarge,
         labelNearLeft: labelAtTopLeft,
+        appearanceNone,
+        labelsPlain,
       };
     };
     const checkBefore = checkAudit();
@@ -208,9 +244,13 @@ try {
     await sleep(200);
     const singleMenuText = document.querySelector('.ctx-menu')?.innerText || '';
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const loraOps = document.querySelector('#lorasView .sticky-ops');
+    const loraStickyOps = !!loraOps && getComputedStyle(loraOps).position === 'sticky'
+      && !!loraOps.querySelector('.module-toolbar') && !!loraOps.querySelector('.lora-selection-host');
 
     return {
       cards: cards.length,
+      loraStickyOps,
       checkBefore,
       checkAfter: checkAudit(),
       selectedText,
@@ -227,8 +267,10 @@ try {
     };
   })()`);
   if (!results.loraManage || results.loraManage.cards < 2
+    || !results.loraManage.loraStickyOps
     || !results.loraManage.checkBefore.onePerCard || results.loraManage.checkBefore.strayLarge !== 0
     || results.loraManage.checkBefore.maxInputSide > 18 || !results.loraManage.checkBefore.labelNearLeft
+    || !results.loraManage.checkBefore.appearanceNone || !results.loraManage.checkBefore.labelsPlain
     || !results.loraManage.checkAfter.onePerCard || results.loraManage.checkAfter.maxInputSide > 18
     || !results.loraManage.selectedText.includes('2 个')
     || !results.loraManage.batchDeleteText.includes('删除权重（2）')
@@ -255,9 +297,11 @@ try {
       if (panel) break;
     }
     const text = panel?.innerText || '';
-    return { exists: !!panel, text: text.slice(0, 160) };
+    const ops = document.querySelector('#refineView .sticky-ops');
+    const stickyHead = !!ops && getComputedStyle(ops).position === 'sticky' && !!ops.querySelector('.refine-page-head');
+    return { exists: !!panel, text: text.slice(0, 160), stickyHead };
   })()`);
-  if (!results.queuePanel?.exists || !/ComfyUI|实时队列|未连接/.test(results.queuePanel.text)) throw new Error('queue panel UI failed: ' + JSON.stringify(results.queuePanel));
+  if (!results.queuePanel?.exists || !/ComfyUI|实时队列|未连接/.test(results.queuePanel.text) || !results.queuePanel.stickyHead) throw new Error('queue panel UI failed: ' + JSON.stringify(results.queuePanel));
 
   // 6. 批量细化入口弹窗
   results.batchDialog = await evalJs(`(async () => {

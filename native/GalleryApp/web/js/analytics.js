@@ -50,7 +50,7 @@ function renderAnalytics(host, a) {
   const highPct = percent(highRated, total);
   const pending = statusMap.get(3) || 0;
 
-  host.appendChild(renderHeader());
+  host.appendChild(h('div', { class: 'sticky-ops' }, renderHeader()));
   host.appendChild(h('div', { class: 'kpi-grid' },
     kpiCard({ value: String(total), label: 'PNG 总数', sub: '点击查看全部图片', click: () => hooks.onOpenAll() }),
     kpiCard({ value: String(a.total_gb ?? 0), unit: 'GB', label: '占用空间', sub: '当前索引原图大小' }),

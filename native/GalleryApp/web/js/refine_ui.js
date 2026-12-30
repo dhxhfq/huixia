@@ -164,11 +164,12 @@ export async function loadRefineView() {
   const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
 
   host.appendChild(h('div', { class: 'refine-page' },
-    h('div', { class: 'refine-page-head' },
-      h('div', null,
-        h('h2', { text: '细化任务' }),
-        h('p', { class: 'refine-page-sub', text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' })),
-      h('button', { class: 'button', text: '刷新', on: { click: () => void refreshPage() } })),
+    h('div', { class: 'sticky-ops' },
+      h('div', { class: 'refine-page-head' },
+        h('div', null,
+          h('h2', { text: '细化任务' }),
+          h('p', { class: 'refine-page-sub', text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' })),
+        h('button', { class: 'button', text: '刷新', on: { click: () => void refreshPage() } }))),
     h('div', { class: 'refine-kpi-grid' }, runningKpi, waitingKpi, doneKpi, comfyKpi),
     h('section', { class: 'refine-panel' },
       h('div', { class: 'refine-panel-head' }, h('div', { class: 'refine-panel-title', text: 'ComfyUI 实时队列' })),

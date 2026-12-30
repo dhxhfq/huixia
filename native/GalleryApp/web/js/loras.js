@@ -62,13 +62,13 @@ function renderToolbarAndCards(host) {
     h('option', { value: 'fav', text: '只看收藏的 LoRA', selected: filterMode === 'fav' }));
   modeSel.value = filterMode;
 
-  host.appendChild(h('div', { class: 'module-toolbar' },
+  const toolbar = h('div', { class: 'module-toolbar' },
     searchInput, modeSel,
     h('button', { class: 'button', text: '↻ 重新扫描', on: { click: () => void loadLorasView() } }),
-    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。勾选或右键本地权重卡片只能删除 LoRA 权重文件本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。')));
+    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。勾选或右键本地权重卡片只能删除 LoRA 权重文件本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。'));
 
   selectionBarHost = h('div', { class: 'lora-selection-host' });
-  host.appendChild(selectionBarHost);
+  host.appendChild(h('div', { class: 'sticky-ops' }, toolbar, selectionBarHost));
 
   const gridHost = h('div', { class: 'module-grid' });
   host.appendChild(gridHost);

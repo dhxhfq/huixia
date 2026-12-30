@@ -99,11 +99,6 @@ function render(host) {
   // 让阈值下拉默认选中当前值（dom.js 对 select 的 value 在 option 之前设置会失效，这里补一次）
   const sel = toolbar.querySelector('select');
   if (sel) sel.value = String(threshold);
-  host.appendChild(toolbar);
-  host.appendChild(h('div', { id: 'dupScanHint', class: 'module-card-meta', style: 'margin:4px 0 8px;' }));
-  host.appendChild(h('div', { class: 'module-card-meta', style: 'margin:0 0 8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;' },
-    h('span', { text: `已计算缩略图哈希 ${data.indexed_hashes ?? 0} 张` }),
-    infoTip('近似重复按 64 位 dHash 汉明距离判定（阈值越严格越只保留更像的）；同提示词变体按正向提示词哈希分组，并统计不同 seed 数量。')));
 
   const tabBar = h('div', { class: 'snippet-cat-tabs' });
   for (const t of tabsMeta()) {
@@ -112,7 +107,11 @@ function render(host) {
       on: { click: () => { activeTab = t.id; render(host); } },
     }));
   }
-  host.appendChild(tabBar);
+  host.appendChild(h('div', { class: 'sticky-ops' }, toolbar, tabBar));
+  host.appendChild(h('div', { id: 'dupScanHint', class: 'module-card-meta', style: 'margin:4px 0 8px;' }));
+  host.appendChild(h('div', { class: 'module-card-meta', style: 'margin:0 0 8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;' },
+    h('span', { text: `已计算缩略图哈希 ${data.indexed_hashes ?? 0} 张` }),
+    infoTip('近似重复按 64 位 dHash 汉明距离判定（阈值越严格越只保留更像的）；同提示词变体按正向提示词哈希分组，并统计不同 seed 数量。')));
 
   let groups = [];
   if (activeTab === 'exact') groups = data.exact || [];

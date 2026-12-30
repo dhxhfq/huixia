@@ -12,6 +12,30 @@
 .tag-chip-inline button { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0; font-size:13px; }
 
 .module-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+
+/* 统一固定操作栏：各视图顶部筛选/操作条滚动时吸附在内容区顶部，同源面板、圆角、阴影与间距 */
+.gallery-quickbar,
+.sticky-ops {
+  position: sticky; top: 0; z-index: 30;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.sticky-ops { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin: 0 0 12px; }
+.sticky-ops > .module-toolbar,
+.sticky-ops > .analytics-head,
+.sticky-ops > .refine-page-head,
+.sticky-ops > .snippet-cat-tabs,
+.sticky-ops > .ops-row {
+  position: static; margin: 0; padding: 0;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+}
+.sticky-ops > .snippet-cat-tabs { margin-bottom: 0; }
+.refine-page > .sticky-ops { margin-bottom: 0; }
+.sticky-ops .lora-batch-bar {
+  position: static; margin: 0; padding: 8px 0 0;
+  background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0;
+  box-shadow: none;
+}
 .module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; align-items: stretch; }
 .module-card, .lift-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; color: var(--text); transition: transform .16s var(--motion-ease), box-shadow .16s var(--motion-ease), border-color .16s var(--motion-ease); }
 .module-card:hover, .lift-card:hover { transform: translateY(var(--card-lift)); box-shadow: var(--card-shadow-hover); border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }
@@ -29,15 +53,29 @@
 .lora-actions { grid-template-rows: repeat(2, 32px); }
 .module-card-cover-wrap { position: relative; }
 .lora-select-check {
-  position: absolute; top: 8px; left: 8px; width: 24px; height: 24px;
-  display: grid; place-items: center; border-radius: 8px;
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  border: 1px solid var(--border); box-shadow: var(--shadow); cursor: pointer;
+  position: absolute; top: 5px; left: 5px; width: 24px; height: 24px;
+  display: grid; place-items: center; cursor: pointer;
+  background: transparent; border: 0; padding: 0; box-shadow: none;
 }
 .lora-select-check input {
-  width: 14px; height: 14px; min-width: 0; min-height: 0; flex: none;
-  padding: 0; margin: 0; accent-color: var(--accent); cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  width: 16px; height: 16px; min-width: 0; min-height: 0; flex: none;
+  padding: 0; margin: 0; cursor: pointer;
+  border: 1.5px solid color-mix(in srgb, var(--text) 34%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 1px 3px rgb(20 28 45 / 24%);
+  transition: background-color .14s var(--motion-ease), border-color .14s var(--motion-ease);
 }
+.lora-select-check input:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.2 8.4l3 3 6.6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 11px 11px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.lora-select-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lora-card.is-selected {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--card-shadow-hover);
@@ -243,7 +281,7 @@ body.dark .refine-job-error { color: #ff9e8f; }
 .lb-lineage .lineage-link { border: none; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-size: 12px; text-decoration: underline; text-align: left; word-break: break-all; }
 
 /* 工作流状态（3 档：精选通过 / 淘汰 / 待精修）：图片区顶部直接可点的彩色状态筛选，每档带处理方式提示 */
-.gallery-quickbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; }
+.gallery-quickbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 10px; }
 .gallery-quickbar[hidden] { display: none !important; }
 .quickbar-label { font-size: 13px; color: var(--muted); font-weight: 600; margin-right: 2px; }
 .status-filter-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 4px 11px; font-size: 13px; cursor: pointer; line-height: 1.4; transition: border-color .12s ease, background .12s ease; }
