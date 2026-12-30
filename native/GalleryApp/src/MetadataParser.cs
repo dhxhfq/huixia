@@ -53,7 +53,7 @@ public static partial class MetadataParser
         if (mSampler.Success) tags.Add((mSampler.Groups[1].Value.Trim(), "Sampler"));
         foreach (Match m in Regex.Matches(raw, @"<lora:([^:>]+)", RegexOptions.IgnoreCase))
         {
-            tags.Add((CleanLoraTagName(Path.GetFileNameWithoutExtension(m.Groups[1].Value)), "lora"));
+            tags.Add((CleanLoraTagName(LoraNameFromToken(m.Groups[1].Value)), "lora"));
         }
         var mp = WorkflowSummary.ExtractParamsPairs(raw).ToDictionary(kv => kv.Key, kv => (string?)kv.Value, StringComparer.OrdinalIgnoreCase);
         string paramsJson = JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -177,11 +177,8 @@ public static partial class MetadataParser
         var loraNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (stem, _) in loras)
             loraNames.Add(CleanLoraTagName(stem));
-        foreach (Match m in LoraRegex().Matches(positive))
-        {
-            string rawName = Path.GetFileNameWithoutExtension(m.Groups[1].Value.Trim());
-            loraNames.Add(CleanLoraTagName(rawName));
-        }
+        foreach (var ln in ExtractLoraTagNames(positive))
+            loraNames.Add(ln);
         foreach (var ln in loraNames) if (!string.IsNullOrWhiteSpace(ln)) tags.Add((ln, "lora"));
 
         string paramsJson = JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -367,6 +364,34 @@ public static partial class MetadataParser
         int dot = file.LastIndexOf('.');
         return dot > 0 ? file[..dot] : file;
     }
+
+    internal static HashSet<string> ExtractLoraTagNames(string text)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text)) return names;
+        foreach (Match m in LoraRegex().Matches(text))
+        {
+            string name = CleanLoraTagName(LoraNameFromToken(m.Groups[1].Value));
+            if (name.Length > 0) names.Add(name);
+        }
+        return names;
+    }
+
+    // 只剥离真实权重扩展名，不能对 "foo-1.1_rank16" 这类带版本号的名称用 Path.GetFileNameWithoutExtension，
+    // 否则会把 ".1_rank16" 当成扩展名截断成 "foo-1"。
+    private static string LoraNameFromToken(string raw)
+    {
+        string s = (raw ?? "").Trim().Replace('\\', '/');
+        int slash = s.LastIndexOf('/');
+        if (slash >= 0) s = s[(slash + 1)..];
+        foreach (string ext in LoraFileExtensions)
+        {
+            if (s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return s[..^ext.Length];
+        }
+        return s;
+    }
+
+    private static readonly string[] LoraFileExtensions = { ".safetensors", ".ckpt", ".pt", ".bin" };
 
     internal static string CleanLoraTagName(string s)
     {

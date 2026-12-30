@@ -1,5 +1,22 @@
 # 更新日志
 
+## [1.11.4] - 2026-12-30
+
+修复带版本点号的 LoRA 名称被截断并生成幻影 LoRA 卡片的问题，同时清理已有脏标签。
+
+### 修复
+
+- **根因**：ComfyUI 提示词补写 `<lora:...>` 后二次解析时，旧代码对不带扩展名的 LoRA 名调用 `Path.GetFileNameWithoutExtension`，把 `krea2_auroraNostalgia-AURORAL-1.1_rank16` 中的 `.1_rank16` 当作扩展名截掉，生成不存在的 `krea2 auroraNostalgia AURORAL 1` 标签；A1111 `<lora:...>` 文本解析存在同样问题。
+- **修复**：新增统一的 LoRA 名称解析，只剥离 `.safetensors / .ckpt / .pt / .bin` 真实权重扩展名，保留版本点号；ComfyUI 与 A1111 两条解析路径共用。
+- **一次性历史数据清理**：启动时按 `images.exif` 中真实 `<lora:...>` 名称校验现有 LoRA 标签，只删除「是真实名称的点号截断前缀」的幻影标签并清理孤立标签；执行结果记入 `meta.lora_tag_repair_v1`，可重复启动安全幂等。日志记录清理数量。
+
+### 验证
+
+- `test_lora_api.py` 新增带版本点号 LoRA 的合成 PNG 回归：断言完整名称入库且不出现截断幻影标签。
+- 完整回归通过：后端 7 套 + UI 10 套全部 PASS。
+- 本地数据修复实测：启动自动清理 66 条幻影标签关联；LoRA 卡片由 24 张降为 23 张（本地 21 + 缺权重历史 2：`gestural gouache` 手动删除、`retroanime` 旧图引用），`aurora 1` 幻影卡片消失，`rank16` 用图数由 58 修正为 62。
+- 本地构建：`native\publish\绘匣.exe`，版本 `1.11.4`，大小 `73,681,321` 字节，SHA256 `BF834E7DD10E5D1963B0EF3B550A2DD5F7C332A9076FE680A11E94232577A6D2`；仅本地提交，尚未推送远程。
+
 ## [1.11.3] - 2026-12-30
 
 为 LoRA 库的「缺权重文件」卡片补充悬停说明。

@@ -212,6 +212,58 @@ public sealed partial class GalleryDb : IDisposable
               updated_at INTEGER NOT NULL
             );
             """);
+        try { RepairTruncatedLoraTags(conn); }
+        catch (Exception ex) { AppPaths.Log("RepairTruncatedLoraTags failed: " + ex.Message); }
+    }
+
+    // 旧版解析器会把 <lora:foo-1.1_rank16:w> 中的 ".1_rank16" 误当扩展名截断，
+    // 导致同图多出一条 "foo 1" 幻影 LoRA 标签。升级后一次性按 exif 中的真实 LoRA 名清理截断标签。
+    private static void RepairTruncatedLoraTags(SqliteConnection conn)
+    {
+        if (GetMeta(conn, "lora_tag_repair_v1") != null) return;
+        var rows = new List<(string Path, long TagId, string TagName, string Exif)>();
+        using (var q = conn.CreateCommand())
+        {
+            q.CommandText = """
+                SELECT it.image_path, t.id, t.name, COALESCE(i.exif,'')
+                FROM image_tags it
+                JOIN tags t ON t.id = it.tag_id
+                JOIN images i ON i.path = it.image_path
+                WHERE t.type = 'lora'
+                """;
+            using var r = q.ExecuteReader();
+            while (r.Read()) rows.Add((r.GetString(0), r.GetInt64(1), r.GetString(2), r.GetString(3)));
+        }
+        int removed = 0;
+        using var tx = conn.BeginTransaction();
+        foreach (var grp in rows.GroupBy(r => r.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            var correct = MetadataParser.ExtractLoraTagNames(grp.First().Exif);
+            if (correct.Count == 0) continue;
+            foreach (var row in grp)
+            {
+                if (correct.Contains(row.TagName)) continue;
+                bool isTruncated = correct.Any(c => c.Length > row.TagName.Length
+                    && c.StartsWith(row.TagName, StringComparison.OrdinalIgnoreCase)
+                    && c[row.TagName.Length] == '.');
+                if (!isTruncated) continue;
+                using var del = conn.CreateCommand();
+                del.Transaction = tx;
+                del.CommandText = "DELETE FROM image_tags WHERE image_path=@p AND tag_id=@t";
+                del.Parameters.AddWithValue("@p", row.Path);
+                del.Parameters.AddWithValue("@t", row.TagId);
+                removed += del.ExecuteNonQuery();
+            }
+            foreach (var name in correct)
+            {
+                long tid = EnsureTag(conn, tx, name, "lora");
+                LinkTag(conn, tx, grp.Key, tid);
+            }
+        }
+        ExecTx(conn, tx, "DELETE FROM tags WHERE type='lora' AND id NOT IN (SELECT tag_id FROM image_tags)");
+        SetMeta(conn, tx, "lora_tag_repair_v1", "1");
+        tx.Commit();
+        if (removed > 0) AppPaths.Log($"Repaired truncated LoRA tags: removed={removed}");
     }
 
     private static void EnsureColumn(SqliteConnection conn, string table, string column, string definition)
@@ -267,6 +319,16 @@ public sealed partial class GalleryDb : IDisposable
     private static void SetMeta(SqliteConnection conn, string key, string value)
     {
         using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO meta(key,value) VALUES(@k,@v) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+        cmd.Parameters.AddWithValue("@k", key);
+        cmd.Parameters.AddWithValue("@v", value);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static void SetMeta(SqliteConnection conn, SqliteTransaction tx, string key, string value)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "INSERT INTO meta(key,value) VALUES(@k,@v) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
         cmd.Parameters.AddWithValue("@k", key);
         cmd.Parameters.AddWithValue("@v", value);

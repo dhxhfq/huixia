@@ -17,6 +17,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from PIL import Image, PngImagePlugin
+
 from test_common import DB_PATH
 
 BASE = None
@@ -140,10 +142,48 @@ foreach ($item in @($bin.Items())) {{
         pass
 
 
+def verify_dotted_lora_tag_parsing(tag: str):
+    """带版本点的 LoRA 名不能被当成扩展名截断，也不能生成幻影标签。"""
+    settings = req("/global_setting")[1]
+    target_dir = settings["extra_paths"][-1]["path"]
+    probe = os.path.join(target_dir, f"huixia_dotted_lora_{tag}.png")
+    lora_name = f"huixia_dotted_{tag}-v1.1_rank16.safetensors"
+    expected = f"huixia dotted {tag} v1.1 rank16"
+    truncated = f"huixia dotted {tag} v1"
+    prompt = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "fixture_base.safetensors"}},
+        "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora_name, "strength_model": 1.0}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "huixia dotted lora probe", "clip": ["1", 0]}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "low quality", "clip": ["1", 0]}},
+        "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 64, "height": 64, "batch_size": 1}},
+        "6": {"class_type": "KSampler", "inputs": {
+            "seed": 1, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0,
+            "model": ["2", 0], "positive": ["3", 0], "negative": ["4", 0], "latent_image": ["5", 0],
+        }},
+    }
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("prompt", json.dumps(prompt, ensure_ascii=False))
+    try:
+        Image.new("RGB", (64, 64), (40, 80, 120)).save(probe, pnginfo=meta)
+        req("/db/update_image_data", "POST", {})
+        keys = {x.get("key") for x in req("/api/loras")[1].get("loras", [])}
+        assert expected in keys, f"带点 LoRA 名被截断，未找到标签 {expected!r}"
+        assert truncated not in keys, f"出现截断幻影 LoRA 标签 {truncated!r}"
+        print("[OK] LoRA 标签解析：带版本点名称保持完整且不产生幻影标签")
+    finally:
+        try:
+            if os.path.exists(probe):
+                os.remove(probe)
+            req("/db/update_image_data", "POST", {})
+        except Exception:
+            pass
+
+
 def main():
     global BASE
     BASE = find_base()
     tag = uuid.uuid4().hex[:10]
+    verify_dotted_lora_tag_parsing(tag)
     tmp_dir = tempfile.mkdtemp(prefix="huixia_lora_api_")
     lora_dir = os.path.join(tmp_dir, "models", "loras")
     os.makedirs(lora_dir, exist_ok=True)
