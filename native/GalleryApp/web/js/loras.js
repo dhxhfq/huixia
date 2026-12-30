@@ -65,7 +65,7 @@ function renderToolbarAndCards(host) {
   host.appendChild(h('div', { class: 'module-toolbar' },
     searchInput, modeSel,
     h('button', { class: 'button', text: '↻ 重新扫描', on: { click: () => void loadLorasView() } }),
-    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。右键本地权重卡片可把文件移入系统回收站。')));
+    infoTip('封面优先使用库内代表图，也可在「编辑卡片」中指定本地图片。别名、触发词、备注和封面路径只保存在绘匣本地数据库，不会修改 .safetensors 权重文件。勾选或右键本地权重卡片只能删除 LoRA 权重文件本身（移入 Windows 系统回收站），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。')));
 
   selectionBarHost = h('div', { class: 'lora-selection-host' });
   host.appendChild(selectionBarHost);
@@ -135,7 +135,7 @@ function renderSelectionBar(gridHost) {
     }),
     h('button', {
       class: 'button danger',
-      text: actionBusy ? '处理中…' : `删除选中（${targets.length}）`,
+      text: actionBusy ? '处理中…' : `删除权重（${targets.length}）`,
       disabled: actionBusy,
       on: { click: () => void deleteLoraTargets(targets) },
     })));
@@ -172,7 +172,7 @@ function renderCardsOnly(gridHost) {
           change: () => toggleSelection(it.file_path, gridHost),
         },
       });
-      coverWrap.appendChild(h('label', { class: 'lora-select-check', title: '选择后可批量删除' }, checkbox));
+      coverWrap.appendChild(h('label', { class: 'lora-select-check', title: '勾选后可批量删除 LoRA 权重（不影响已生成图片）' }, checkbox));
     }
     card.appendChild(coverWrap);
 
@@ -248,9 +248,9 @@ function buildLoraMenuItems(targets) {
   }
   menuItems.push({ separator: true });
   menuItems.push({
-    label: multi ? `移入回收站（${targets.length} 个）` : '移入回收站',
+    label: multi ? `仅删除 ${targets.length} 个 LoRA 权重（移入系统回收站）` : '仅删除 LoRA 权重（移入系统回收站）',
     danger: true,
-    action: () => deleteLoraTargets(targets),
+    action: () => void deleteLoraTargets(targets),
   });
   return menuItems;
 }
@@ -277,44 +277,46 @@ async function deleteLoraTargets(targets) {
     return;
   }
 
-  const totalMb = targets.reduce((sum, it) => {
-    const value = Number(it.total_size_mb ?? it.size_mb ?? 0);
-    return sum + (Number.isFinite(value) ? value : 0);
-  }, 0).toFixed(1);
-  const previewNames = paths.slice(0, 5)
-    .map((p) => `· ${String(p).split(/[\\/]/).pop()}`)
-    .join('\n');
-  const moreCount = paths.length - Math.min(5, paths.length);
-  const fileText = previewNames + (moreCount > 0 ? `\n· 另有 ${moreCount} 个文件…` : '');
-  const scopeText = paths.length === targets.length
-    ? `选中的 ${targets.length} 个 LoRA 权重文件`
-    : `选中的 ${targets.length} 个 LoRA 卡片，共 ${paths.length} 个本地权重文件（含同名副本）`;
-  const message = [
-    `确定把${scopeText}移入 Windows 回收站吗？`,
-    '',
-    fileText,
-    `合计约 ${totalMb} MB。`,
-    '',
-    '可在系统回收站中还原；已生成图片里的 LoRA 标签、使用统计和卡片备注不会被删除。',
-  ].join('\n');
-
-  if (!await askConfirm(message, `删除 LoRA 权重（${targets.length}）`, `移入回收站（${targets.length}）`)) return;
-
   actionBusy = true;
   const gridHost = elements.lorasView?.querySelector('.module-grid');
   if (gridHost) renderSelectionBar(gridHost);
   try {
-    const res = await deleteLoraFiles(paths, true);
+    // 协议第一步：服务端预检（confirmed=false）。只校验路径与文件，不删除任何内容。
+    const preview = await deleteLoraFiles(paths, false);
+    const previewFiles = Array.isArray(preview?.files) ? preview.files : [];
+    if (!preview?.requires_confirm || previewFiles.length === 0) {
+      throw new Error('服务端未返回待删除权重清单');
+    }
+
+    const previewPaths = previewFiles.map((f) => f.path);
+    const totalMb = (previewFiles.reduce((sum, f) => sum + Number(f.size || 0), 0) / 1024 / 1024).toFixed(1);
+    const previewNames = previewFiles.slice(0, 5).map((f) => `· ${f.name}`).join('\n');
+    const moreCount = previewFiles.length - Math.min(5, previewFiles.length);
+    const fileText = previewNames + (moreCount > 0 ? `\n· 另有 ${moreCount} 个文件…` : '');
+    const message = [
+      `仅删除本地 LoRA 权重文件（.safetensors），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注。`,
+      '',
+      `待删除 ${previewFiles.length} 个权重文件：`,
+      fileText,
+      `合计约 ${totalMb} MB。`,
+      '',
+      '文件会移入 Windows 系统回收站，可在系统回收站中还原。',
+    ].join('\n');
+
+    // 协议第二步：用户确认后才带 confirmed=true 真正提交删除。
+    if (!await askConfirm(message, `仅删除 LoRA 权重（${previewFiles.length} 个文件）`, `移入系统回收站（${previewFiles.length}）`)) return;
+
+    const res = await deleteLoraFiles(previewPaths, true);
     const errors = Array.isArray(res.errors) ? res.errors : [];
     selectedPaths.clear();
     if (errors.length) {
-      showToast(`已移入回收站 ${Number(res.deleted_count || 0)} 个，${errors.length} 个失败：${errors[0]}`);
+      showToast(`已仅移入系统回收站 ${Number(res.deleted_count || 0)} 个，${errors.length} 个失败：${errors[0]}`);
     } else {
-      showToast(`已把 ${Number(res.deleted_count || paths.length)} 个 LoRA 权重文件移入回收站`);
+      showToast(`已仅将 ${Number(res.deleted_count || previewPaths.length)} 个 LoRA 权重文件移入 Windows 系统回收站；已生成图片和历史记录保留`);
     }
     await loadLorasView();
   } catch (e) {
-    showToast(`删除 LoRA 失败：${e.message}`);
+    showToast(`删除 LoRA 权重失败：${e.message}`);
   } finally {
     actionBusy = false;
     if (gridHost && document.body.contains(gridHost)) renderSelectionBar(gridHost);

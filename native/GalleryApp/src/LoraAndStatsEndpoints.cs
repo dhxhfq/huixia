@@ -93,6 +93,8 @@ public static class LoraAndStatsEndpoints
                 await WriteJsonAsync(ctx, new
                 {
                     requires_confirm = true,
+                    scope = "lora_weights_only",
+                    deletes_images = false,
                     count = targets.Count,
                     files = targets.Select(p => new { path = p, name = Path.GetFileName(p), size = new FileInfo(p).Length }),
                 });
@@ -105,6 +107,15 @@ public static class LoraAndStatsEndpoints
             {
                 try
                 {
+                    // 删除前再校验一次白名单与扩展名（防预检后路径被替换）；本接口只处理 .safetensors，
+                    // 绝不触碰图片索引、缩略图、图片标签、使用统计或 lora_meta。
+                    if (!PathSafety.IsInLoraDirs(db, full)
+                        || !full.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase)
+                        || !File.Exists(full))
+                    {
+                        errors.Add($"{Path.GetFileName(full)}：路径或文件状态已变化，已跳过");
+                        continue;
+                    }
                     // 走 Windows 系统回收站而不是永久删除；用户仍可在资源管理器回收站中还原。
                     FileSystem.DeleteFile(
                         full,
@@ -126,6 +137,9 @@ public static class LoraAndStatsEndpoints
             await WriteJsonAsync(ctx, new
             {
                 ok = errors.Count == 0,
+                scope = "lora_weights_only",
+                images_deleted = 0,
+                history_preserved = true,
                 deleted_count = deleted.Count,
                 deleted,
                 errors,

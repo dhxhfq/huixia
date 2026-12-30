@@ -61,7 +61,7 @@ python scripts/run_tests.py --exe native/publish/绘匣.exe --keep
    - `native/test_p0_p1.py`：版本号一致、跨站 Origin `403`、`text/plain` 请求 `415`、越界删除/移动/枚举拦截、回收站映射清理、偏好持久化、每日备份完整性、孤儿指纹清理；
    - `native/test_refine_api.py`：细化闭环接口，脚本内置回环地址 Mock ComfyUI（随机端口，离线可用），不触碰真实 ComfyUI / GPU。覆盖 options 默认值、img2img/upscale 模板构图与预检、服务端二次预检拒绝、后台跟踪 queued→running→success、`/view` 下载回收与本地认领、三代血缘、失败摘要、排队取消、运行中中断、原参数重试、消失任务标记中断、离线保持状态、细化结果目录保护与测试后清理；
    - `native/test_organize_api.py`：目录监听、重复/变体分组、细化预设、智能相册、只读队列、模型健康检查、统计口径、批量细化护栏与配方导入导出；
-   - `native/test_lora_api.py`：LoRA 列表完整路径、删除前确认、目录穿越/扩展名/缺失文件拦截，以及确认后进入 Windows 系统回收站；测试按唯一文件名清理系统回收站中的探针文件。
+   - `native/test_lora_api.py`：LoRA 列表完整路径、删除前预检清单与范围字段、目录穿越/扩展名/目录/缺失文件拦截，确认后进入 Windows 系统回收站，并校验图片索引、标签、`lora_meta` 与代表图片均未变化、历史卡片仍保留；测试按唯一文件名清理系统回收站中的探针文件。
 4. 关闭无界面实例，以同一临时数据目录启动界面实例，并设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<HUIXIA_DEBUG_PORT>`；依次运行 10 套 UI 脚本：
    - `ui_smoke.mjs`（模块加载、首屏 100–200 张分页、批量全选、灯箱）
    - `ui_shell_test.mjs`（标签芯片、列表视图、目录树、评分/状态/快捷键、收藏往返、专注模式、设置弹窗）

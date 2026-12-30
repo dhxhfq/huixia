@@ -144,7 +144,8 @@ export const setBoundDir = async (path, op) => (await request('/api/settings/bou
 export const getLoras = async () => (await request('/api/loras')).json();
 export const saveLoraMeta = async (body) => (await request('/api/loras/save', { method: 'POST', body })).json();
 export const getLoraHeader = async (path) => (await request('/api/loras/header', { params: { path } })).json();
-export const deleteLoraFiles = async (paths, confirmed = true) =>
+// 默认只做预检（confirmed=false），避免任何调用方漏传确认标记就直接删除；真正删除必须显式传 true。
+export const deleteLoraFiles = async (paths, confirmed = false) =>
   (await request('/api/loras/delete', { method: 'POST', body: { paths, confirmed } })).json();
 export const getAnalytics = async () => (await request('/api/analytics')).json();
 export const getRecipes = async (keyword = '', favoriteOnly = false, offset = 0, limit = 200) => (await request('/api/recipes', { params: { keyword, favorite_only: favoriteOnly ? 'true' : 'false', offset, limit } })).json();

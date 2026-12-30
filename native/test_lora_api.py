@@ -87,6 +87,34 @@ def restore_lora_dir(old_value: str | None):
         conn.close()
 
 
+def db_snapshot():
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        images = conn.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+        tags = conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
+        image_tags = conn.execute("SELECT COUNT(*) FROM image_tags").fetchone()[0]
+        lora_meta = conn.execute("SELECT COUNT(*) FROM lora_meta").fetchone()[0]
+        sample_image = conn.execute("SELECT path FROM images ORDER BY path LIMIT 1").fetchone()
+        return {
+            "images": images,
+            "tags": tags,
+            "image_tags": image_tags,
+            "lora_meta": lora_meta,
+            "sample_image": sample_image[0] if sample_image else "",
+        }
+    finally:
+        conn.close()
+
+
+def cleanup_lora_meta(key: str):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute("DELETE FROM lora_meta WHERE key = ?", (key,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def purge_test_recycle_item(file_name: str):
     """尽力从系统回收站删除本次测试文件；只按唯一文件名匹配，失败不影响接口结论。"""
     if os.name != "nt":
@@ -126,19 +154,34 @@ def main():
     outside = os.path.join(tmp_dir, f"huixia_outside_{tag}.safetensors")
     bad_ext = os.path.join(lora_dir, f"huixia_note_{tag}.txt")
     missing = os.path.join(lora_dir, f"huixia_missing_{tag}.safetensors")
+    fake_dir = os.path.join(lora_dir, f"huixia_fake_dir_{tag}.safetensors")
     for path in (victim, outside, bad_ext):
         with open(path, "wb") as f:
             f.write(b"HUIXIA_TEST_LORA")
+    os.makedirs(fake_dir, exist_ok=True)
 
+    lora_key = ""
     try:
         listing = req("/api/loras")[1]
         listed = next((x for x in listing.get("loras", []) if x.get("file_path") == victim), None)
         assert listed is not None, "LoRA 列表未识别测试权重"
         assert victim in (listed.get("file_paths") or []), "LoRA DTO 未返回完整文件路径列表"
         assert float(listed.get("total_size_mb") or 0) >= 0, "LoRA DTO 未返回总大小"
+        lora_key = listed["key"]
+        usage_before = listed.get("usage_count", 0)
+
+        # 写入卡片备注/触发词，验证删除权重后历史卡片数据仍然存在（只删权重，不删历史记录）。
+        req("/api/loras/save", "POST", {
+            "key": lora_key, "alias": "测试别名保留", "trigger_words": "trigger_keep",
+            "notes": "删除权重后应保留的备注", "favorite": True, "cover_path": "", "tags_text": "",
+        })
+        before = db_snapshot()
+        assert before["images"] > 0 and before["sample_image"] and os.path.isfile(before["sample_image"]), before
 
         preview = req("/api/loras/delete", "POST", {"paths": [victim], "confirmed": False})[1]
         assert preview.get("requires_confirm") is True and preview.get("count") == 1, preview
+        assert preview.get("scope") == "lora_weights_only" and preview.get("deletes_images") is False, preview
+        assert preview["files"][0]["name"] == victim_name and preview["files"][0]["size"] == os.path.getsize(victim), preview
         assert os.path.isfile(victim), "未确认时不应删除文件"
 
         outside_status, outside_text = req(
@@ -159,6 +202,12 @@ def main():
         assert ext_status == 400 and ".safetensors" in ext_text, (ext_status, ext_text)
         assert os.path.isfile(bad_ext), "非权重文件不应被删除"
 
+        dir_status, dir_text = req(
+            "/api/loras/delete", "POST", {"paths": [fake_dir], "confirmed": True}, expect_ok=False
+        )
+        assert dir_status == 400 and "目录" in dir_text, (dir_status, dir_text)
+        assert os.path.isdir(fake_dir), "目录不应被删除"
+
         missing_status, _ = req(
             "/api/loras/delete", "POST", {"paths": [missing], "confirmed": True}, expect_ok=False
         )
@@ -166,11 +215,28 @@ def main():
 
         deleted = req("/api/loras/delete", "POST", {"paths": [victim], "confirmed": True})[1]
         assert deleted.get("deleted_count") == 1 and not deleted.get("errors"), deleted
+        assert deleted.get("scope") == "lora_weights_only", deleted
+        assert deleted.get("images_deleted") == 0 and deleted.get("history_preserved") is True, deleted
         assert not os.path.exists(victim), "确认后权重应从原位置移走"
 
-        print("[OK] LoRA 删除：列表识别、二次确认、目录/扩展名/缺失校验、系统回收站删除")
+        # 只删权重的红线：图片文件、图片索引、标签、lora_meta 均不得变化。
+        after = db_snapshot()
+        for field in ("images", "tags", "image_tags", "lora_meta"):
+            assert after[field] == before[field], f"删除 LoRA 权重不应改变 {field}: {before[field]} -> {after[field]}"
+        assert after["sample_image"] == before["sample_image"] and os.path.isfile(after["sample_image"]), "已生成图片不应被删除"
+
+        after_list = req("/api/loras")[1].get("loras", [])
+        kept = next((x for x in after_list if x.get("key") == lora_key), None)
+        assert kept is not None, "删除权重后历史 LoRA 卡片记录应保留"
+        assert kept.get("local_exists") is False, kept
+        assert kept.get("alias") == "测试别名保留" and kept.get("notes") == "删除权重后应保留的备注", kept
+        assert kept.get("usage_count") == usage_before, kept
+
+        print("[OK] LoRA 删除：列表识别、二次确认协议、目录/扩展名/缺失/目录拦截、仅删权重（系统回收站）、图片与历史记录保留")
     finally:
         purge_test_recycle_item(victim_name)
+        if lora_key:
+            cleanup_lora_meta(lora_key)
         restore_lora_dir(old_lora_dirs)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

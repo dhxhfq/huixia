@@ -152,6 +152,27 @@ try {
 
     const visibleCards = () => [...document.querySelectorAll('#lorasView .lora-card[data-file-path]')]
       .filter((c) => c.dataset.filePath);
+    // 每张卡片只应有一个勾选框，且不允许被全局 input 最小尺寸撑成第二个大白框。
+    const checkAudit = () => {
+      const perCard = visibleCards().map((c) => c.querySelectorAll('.lora-select-check input[type="checkbox"]').length);
+      const inputs = [...document.querySelectorAll('#lorasView .lora-select-check input[type="checkbox"]')];
+      const maxInputSide = Math.max(0, ...inputs.map((i) => Math.max(i.getBoundingClientRect().width, i.getBoundingClientRect().height)));
+      const labelAtTopLeft = [...document.querySelectorAll('#lorasView .module-card-cover-wrap')]
+        .filter((w) => w.querySelector('.lora-select-check'))
+        .every((w) => {
+          const l = w.querySelector('.lora-select-check');
+          return l.offsetLeft >= 0 && l.offsetLeft <= 12 && l.offsetTop >= 0 && l.offsetTop <= 12 && l.offsetWidth <= 26;
+        });
+      const strayLarge = [...document.querySelectorAll('#lorasView input[type="checkbox"]')]
+        .filter((i) => i.getBoundingClientRect().width > 24 || i.getBoundingClientRect().height > 24).length;
+      return {
+        onePerCard: perCard.length === visibleCards().length && perCard.every((n) => n === 1),
+        maxInputSide: Math.round(maxInputSide * 10) / 10,
+        strayLarge,
+        labelNearLeft: labelAtTopLeft,
+      };
+    };
+    const checkBefore = checkAudit();
     const checkAt = (index) => document.querySelectorAll('#lorasView .lora-select-check input')[index];
     checkAt(0)?.click();
     await sleep(180);
@@ -161,21 +182,22 @@ try {
     const bar = document.querySelector('#lorasView .lora-batch-bar');
     const selectedText = bar?.querySelector('.batch-stat')?.textContent || '';
     const batchDeleteText = [...(bar?.querySelectorAll('button') || [])]
-      .map((b) => b.textContent).find((t) => t.includes('删除选中')) || '';
+      .map((b) => b.textContent).find((t) => t.includes('删除权重')) || '';
 
     visibleCards()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 320, clientY: 260 }));
     await sleep(200);
     const menu = document.querySelector('.ctx-menu');
     const menuText = menu?.innerText || '';
     const deleteItem = [...(menu?.querySelectorAll('button.ctx-item') || [])]
-      .find((b) => b.textContent.includes('移入回收站'));
+      .find((b) => b.textContent.includes('仅删除'));
     deleteItem?.click();
-    await sleep(250);
+    await sleep(300);
 
     const confirmOpen = !document.getElementById('confirmDialog').hidden;
+    const confirmTitle = document.getElementById('confirmTitle').textContent;
     const confirmText = document.getElementById('confirmMessage').textContent;
     document.getElementById('confirmCancelBtn')?.click();
-    await sleep(150);
+    await sleep(200);
 
     const clearBtn = [...document.querySelectorAll('#lorasView .lora-batch-bar button')]
       .find((b) => b.textContent.includes('取消选择'));
@@ -189,21 +211,32 @@ try {
 
     return {
       cards: cards.length,
+      checkBefore,
+      checkAfter: checkAudit(),
       selectedText,
       batchDeleteText,
-      hasBatchMenu: menuText.includes('移入回收站（2 个）'),
+      hasBatchMenu: menuText.includes('仅删除 2 个 LoRA 权重') && menuText.includes('移入系统回收站'),
       confirmOpen,
-      confirmMentionsRecycle: confirmText.includes('Windows 回收站'),
-      confirmKeepsHistory: confirmText.includes('使用统计'),
+      confirmTitle,
+      confirmOnlyWeights: confirmText.includes('仅删除本地 LoRA 权重文件'),
+      confirmMentionsImages: confirmText.includes('不会删除任何已生成图片'),
+      confirmMentionsRecycle: confirmText.includes('Windows 系统回收站'),
+      confirmKeepsHistory: confirmText.includes('使用统计') && confirmText.includes('卡片备注'),
       singleHasFolder: singleMenuText.includes('打开所在文件夹'),
-      singleHasDelete: singleMenuText.includes('移入回收站'),
+      singleHasDelete: singleMenuText.includes('仅删除 LoRA 权重（移入系统回收站）'),
     };
   })()`);
   if (!results.loraManage || results.loraManage.cards < 2
+    || !results.loraManage.checkBefore.onePerCard || results.loraManage.checkBefore.strayLarge !== 0
+    || results.loraManage.checkBefore.maxInputSide > 18 || !results.loraManage.checkBefore.labelNearLeft
+    || !results.loraManage.checkAfter.onePerCard || results.loraManage.checkAfter.maxInputSide > 18
     || !results.loraManage.selectedText.includes('2 个')
-    || !results.loraManage.batchDeleteText.includes('删除选中（2）')
+    || !results.loraManage.batchDeleteText.includes('删除权重（2）')
     || !results.loraManage.hasBatchMenu
     || !results.loraManage.confirmOpen
+    || !results.loraManage.confirmTitle.includes('仅删除 LoRA 权重')
+    || !results.loraManage.confirmOnlyWeights
+    || !results.loraManage.confirmMentionsImages
     || !results.loraManage.confirmMentionsRecycle
     || !results.loraManage.confirmKeepsHistory
     || !results.loraManage.singleHasFolder

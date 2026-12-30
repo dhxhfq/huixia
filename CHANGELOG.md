@@ -1,5 +1,24 @@
 # 更新日志
 
+## [1.10.1] - 2026-12-30
+
+修复 LoRA 卡片勾选框重复显示，并按“只删权重、不删图片和历史”的红线复审删除链路。
+
+### 修复
+
+- **卡片只剩左上角一个勾选框**：全局 `gallery.css` 对 `input` 设置的 `min-width:190px`、`min-height:36px`、`padding:7px 10px` 泄漏到了 LoRA 复选框，导致封面出现第二个大白框。`.lora-select-check input` 现在显式重置 `min-width/min-height/padding/margin`，尺寸固定为 14×14，外层标签保持 24×24 并位于封面左上角。
+- **删除两步协议真正落到前端**：`api.js` 的 `deleteLoraFiles` 默认参数改为 `confirmed = false`；`loras.js` 先请求服务端预检清单（`requires_confirm/files`），显示服务端返回的文件名、数量和大小，用户确认后才带 `confirmed=true` 提交，取消不会触发删除。
+- **文案明确只删 LoRA 权重**：批量按钮改为「删除权重（N）」，右键菜单改为「仅删除 LoRA 权重（移入系统回收站）」/「仅删除 N 个 LoRA 权重（移入系统回收站）」，确认框首行明确“仅删除本地 LoRA 权重文件（.safetensors），不会删除任何已生成图片、缩略图、图片标签、使用统计或卡片备注”，成功提示同样说明已生成图片和历史记录保留。
+
+### 复审与加固
+
+- 删除前逐项复核：路径必须在配置/推导的 LoRA 目录内、扩展名必须为 `.safetensors`、不能是目录、文件必须存在、单次最多 100 个；真正删除前再校验一次白名单、扩展名和文件状态，防止预检后路径被替换。
+- 接口响应显式声明删除范围：预检返回 `scope=lora_weights_only`、`deletes_images=false`；确认后返回 `scope=lora_weights_only`、`images_deleted=0`、`history_preserved=true`。
+- 确认删除接口只调用 Windows 系统回收站删除 `.safetensors`，不触碰图片索引、缩略图、图片标签、使用统计、`lora_meta`，也不触发图片同步。
+- 测试补充：`native/test_lora_api.py` 新增删除前后 `images`/`tags`/`image_tags`/`lora_meta` 行数一致、代表图片仍存在、删除后历史 LoRA 卡片仍保留（`local_exists=false`、别名/备注/使用次数不变）、目录伪装 `.safetensors` 被拦截、预检返回清单与范围字段；`ui_organize_test.mjs` 新增每卡仅一个复选框、最大边长 14px、无超大遗留框、选框位于封面左上角、两步预检确认文案与取消流程断言。
+- 完整回归通过：后端 7 套 + UI 10 套全部 PASS，无 JS 异常；测试进程内复选框实测 `onePerCard=true`、`maxInputSide=14`、`strayLarge=0`、`labelNearLeft=true`。
+- 本地构建：`native\publish\绘匣.exe`，版本 `1.10.1`，大小 `73,675,405` 字节，SHA256 `4132306BF83CA835D20033ABABC912793956A4026CFF9C09003AF567D2FD36DF`；本次仅本地提交，尚未推送远程或创建 GitHub Release。
+
 ## [1.10.0] - 2026-12-30
 
 为 LoRA 库补齐本地权重一键管理：可多选、右键打开目录或删除权重，删除采用 Windows 系统回收站并保留图片历史与卡片数据。

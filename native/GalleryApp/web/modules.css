@@ -34,7 +34,10 @@
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   border: 1px solid var(--border); box-shadow: var(--shadow); cursor: pointer;
 }
-.lora-select-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.lora-select-check input {
+  width: 14px; height: 14px; min-width: 0; min-height: 0; flex: none;
+  padding: 0; margin: 0; accent-color: var(--accent); cursor: pointer;
+}
 .lora-card.is-selected {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--card-shadow-hover);
