@@ -1,5 +1,14 @@
 namespace GalleryApp;
 
+public enum SyncOutcome
+{
+    Completed,
+    SkippedBusy,
+    Failed,
+}
+
+public readonly record struct SyncAttemptResult(SyncOutcome Outcome, int PendingWrites);
+
 public sealed class SyncService
 {
     private readonly GalleryDb _db;
@@ -14,9 +23,14 @@ public sealed class SyncService
     public long Version => Interlocked.Read(ref _version);
     public long LastSyncMs => Interlocked.Read(ref _lastSyncMs);
 
-    public void Sync()
+    /// <summary>兼容原调用：执行一次同步并忽略执行结果（异常会在内部记录日志）。</summary>
+    public void Sync() { _ = TrySync(); }
+
+    /// <summary>执行一次同步，供目录监听区分「完成/被占用跳过/异常」，并返回本轮因文件写入中而跳过的数量。</summary>
+    public SyncAttemptResult TrySync()
     {
-        if (!Monitor.TryEnter(_gate)) return;
+        if (!Monitor.TryEnter(_gate)) return new SyncAttemptResult(SyncOutcome.SkippedBusy, 0);
+        int pendingWrites = 0;
         try
         {
             var boundDirs = PathSafety.GetGalleryRoots(_db).Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
@@ -100,7 +114,7 @@ public sealed class SyncService
                 if (known.TryGetValue(path, out long oldMtime) && oldMtime == mtime) continue;
 
                 var meta = MetadataParser.Parse(path);
-                if (meta.IoError) continue; // 文件还在写入，下轮自动重试
+                if (meta.IoError) { pendingWrites++; continue; } // 文件还在写入，下轮自动重试
 
                 _db.UpsertImage(new ParsedFile(
                     Path: path,
@@ -131,10 +145,12 @@ public sealed class SyncService
                 AppPaths.Log($"Sync done: added/updated={added}, removed={stillStale.Count}, total={current.Count}, thumbs_cleaned={removedThumbs}");
             }
             DbBackupService.EnsureDailyBackup(_db);
+            return new SyncAttemptResult(SyncOutcome.Completed, pendingWrites);
         }
         catch (Exception ex)
         {
             AppPaths.Log("Sync exception: " + ex);
+            return new SyncAttemptResult(SyncOutcome.Failed, pendingWrites);
         }
         finally
         {

@@ -1,5 +1,23 @@
 # 更新日志
 
+## [1.11.1] - 2026-12-30
+
+修复自动监听（出图自动入库）缺陷并增强自愈与可观测性，不改变既有图库功能。
+
+### 修复与增强
+
+- **修复触发一次文件事件后每 1.5 秒无限同步**：`DirectoryWatcherService` 不再无条件重排 1.5 秒定时器；只有「同步期间来了新事件」「写入中待补扫（最多 3 次）」「Sync 被占用/异常重试」或「后台低频巡检」时才重新调度，空闲即停止。隔离实测：写入新 PNG 完成入库后 4.2 秒内 `last_sync_ms` 保持不变（修复前 5.2 秒内连续变化 4 次、间隔约 1.5 秒）。
+- **监听自愈**：监听 `Error` 标记待重建并触发补扫，15 秒健康检查自动重建 watcher；绑定目录被删除/移动硬盘或网络盘断开时记为缺失并启用低频补扫，目录恢复后自动重新挂载并立即补扫；监听构造失败 5 分钟后重试。
+- **网络盘与低频兜底**：UNC/映射网络盘或监听不完整时启用后端 30 秒巡检；本地监听健康时仅每 5 分钟静默核对一次，不再依赖前端页面状态或 15 秒定时兜底。复用 `PathSafety.GetGalleryRoots`，不再对已覆盖在绑定根内的 `refined` 重复挂监听。
+- **可观测性**：`GET /api/sync/status` 新增 `watcher` 字段（`configured / active / missing / failed / polling / pending / running / last_error / last_error_ms`）；缺失目录、监听失败与重建记录写入运行日志。
+- **SyncService**：新增 `TrySync()` 返回 `SyncOutcome`（Completed / SkippedBusy / Failed）与 `PendingWrites`，原 `Sync()` 行为保持兼容。
+
+### 验证与构建
+
+- 完整回归通过：后端 7 套 + UI 10 套全部 PASS，无 JavaScript 异常；`test_organize_api.py` 新增断言监听自动入库、健康状态字段及空闲后不再反复同步。
+- 隔离自愈探查：绑定目录重命名模拟暂时不可用后 15 秒内进入 `missing` + `polling=true`，恢复后自动回到 `active=2` 且新写入 PNG 正常自动入库。
+- 本地构建：`native\publish\绘匣.exe`，版本 `1.11.1`，大小 `73,679,501` 字节，SHA256 `6B25E1AA3E31B882E46483E579F9058170ECC56F43262A268945AFA3BEC47E47`；仅本地提交并同步运行副本，尚未推送远程或创建 GitHub Release。
+
 ## [1.11.0] - 2026-12-30
 
 把顶栏与各视图操作栏做成一体的通栏，并重新设计顶部操作栏的功能排布。

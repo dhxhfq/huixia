@@ -144,7 +144,21 @@ def main():
             time.sleep(0.4)
         assert watch_found >= 1, "目录监听未自动把新图入库"
         assert version_changed, "同步版本号未递增"
-        print(f"[OK] 目录监听自动入库 + 版本探测: version {st0.get('version')} -> {st1.get('version')}")
+        watcher_state = st1.get("watcher") or {}
+        assert watcher_state.get("active", 0) >= 1, f"监听状态异常: {watcher_state}"
+        assert not watcher_state.get("missing"), f"监听目录被误判缺失: {watcher_state}"
+        # 触发一次事件后空闲期必须停止同步，不能每 1.5 秒无限自续期
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            wst = req("/api/sync/status")[1].get("watcher") or {}
+            if not wst.get("pending") and not wst.get("running"):
+                break
+            time.sleep(0.25)
+        idle_a = req("/api/sync/status")[1]["last_sync_ms"]
+        time.sleep(3.2)
+        idle_b = req("/api/sync/status")[1]["last_sync_ms"]
+        assert idle_a == idle_b, f"监听空闲后仍在反复同步: {idle_a} -> {idle_b}"
+        print(f"[OK] 目录监听自动入库 + 版本探测: version {st0.get('version')} -> {st1.get('version')}; 健康状态 active={watcher_state.get('active')}; 空闲同步已停止")
 
         # ---- 2. 重复 / 近似重复 / 同提示词变体 ----
         req("/api/duplicates/scan", "POST", {})

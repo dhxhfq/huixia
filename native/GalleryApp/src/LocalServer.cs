@@ -33,7 +33,7 @@ public sealed class LocalServer
         _duplicates = new DuplicateService(db);
         ImageEndpoints.Register(_routes, _db, _sync);
         LibraryEndpoints.Register(_routes, _db, _sync, _watcher);
-        SettingsEndpoints.Register(_routes, _db, _sync);
+        SettingsEndpoints.Register(_routes, _db, _sync, _watcher);
         LoraAndStatsEndpoints.Register(_routes, _db, _sync);
         RecipeEndpoints.Register(_routes, _db);
         WorkflowExportEndpoints.Register(_routes, _db);
