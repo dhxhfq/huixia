@@ -117,17 +117,20 @@ def main():
         vtext = f"huixia organize variant {tag}, bamboo, night"
         save_png(var_a, Image.new("RGB", (64, 64), (30, 60, 90)), variant_prompt(vtext, 111))
         save_png(var_b, Image.new("RGB", (64, 64), (200, 120, 40)), variant_prompt(vtext, 222))
-        created_files += [dup_a, dup_b, near_a, near_b, var_a, var_b]
+        # 纯色图 dHash/aHash 与其他纯色图完全一致，只有画幅不同 -> 不应被判为近似重复（画幅一致性护栏）
+        near_c = os.path.join(tmp_dir, f"zzorg_{tag}_near_c.png")
+        save_png(near_c, Image.new("RGB", (64, 32), (30, 60, 90)))
+        created_files += [dup_a, dup_b, near_a, near_b, var_a, var_b, near_c]
 
         req("/api/settings/bound_dirs", "POST", {"path": tmp_dir, "op": "add"})
         deadline = time.time() + 15
         found = 0
         while time.time() < deadline:
             found = search_keyword(f"zzorg_{tag}")["total"]
-            if found >= 6:
+            if found >= 7:
                 break
             time.sleep(0.4)
-        assert found >= 6, f"绑定目录后索引数不足: {found}"
+        assert found >= 7, f"绑定目录后索引数不足: {found}"
         st0 = req("/api/sync/status")[1]
         watch_new = os.path.join(tmp_dir, f"zzorg_{tag}_watch_new.png")
         save_png(watch_new, Image.new("RGB", (48, 48), (11, 22, 33)))
@@ -176,10 +179,36 @@ def main():
         variant_names = {f["name"] for g in d["variants"] for f in g["files"]}
         assert os.path.basename(dup_a) in exact_names and os.path.basename(dup_b) in exact_names, f"精确重复未检出: {exact_names}"
         assert os.path.basename(near_a) in near_names and os.path.basename(near_b) in near_names, f"近似重复未检出: {near_names}"
+        assert os.path.basename(near_c) not in near_names, f"画幅不同的图不应被判为近似重复: {near_names}"
         assert os.path.basename(var_a) in variant_names and os.path.basename(var_b) in variant_names, f"同提示词变体未检出: {variant_names}"
         vg = next(g for g in d["variants"] if any(f["name"] == os.path.basename(var_a) for f in g["files"]))
         assert vg.get("seed_count", 0) >= 2 and vg.get("kind") == "seed", f"变体 seed 统计异常: {vg}"
         print(f"[OK] 重复整理: exact={d['exact_count']}, near={d['near_count']}, variants={d['variant_count']}")
+
+        # ---- 2.1 分组口径与证据字段：近似组内任意两张差异不超过阈值；卡片带距离/文件夹/精确标记 ----
+        threshold = 8
+        for g in d["near"]:
+            assert g["max_distance"] <= threshold, f"近似组内差异超过阈值: {g['max_distance']}"
+            assert all({"distance", "in_exact", "folder", "mtime"} <= set(f.keys()) for f in g["files"]), "缺少整理证据字段"
+            ratios = [f["width"] / f["height"] for f in g["files"] if f.get("width") and f.get("height")]
+            if len(ratios) >= 2:
+                assert max(ratios) / min(ratios) <= 1.03, f"近似组内画幅不一致: {ratios}"
+        assert all(f["in_exact"] for g in d["exact"] for f in g["files"]), "精确组未标记 in_exact"
+
+        # ---- 2.2 忽略 / 取消忽略（只记组签名，不移动、不删除任何图片） ----
+        target = next(g for g in d["near"] if any(f["name"] == os.path.basename(near_a) for f in g["files"]))
+        ignore_paths = [f["fullpath"] for f in target["files"]]
+        bad = req("/api/duplicates/ignore", "POST", {"paths": ignore_paths[:1], "kind": "near"}, expect_ok=False)
+        assert bad[0] == 400, f"单张忽略应 400: {bad}"
+        req("/api/duplicates/ignore", "POST", {"paths": ignore_paths, "kind": "near"})
+        d2 = req("/api/duplicates", params={"threshold": threshold})[1]
+        assert d2["ignored_count"] >= 1 and d2["near_count"] == d["near_count"] - 1, f"忽略后计数异常: {d2['ignored_count']} / {d2['near_count']}"
+        assert any(g.get("ignored") and g.get("signature") == target["signature"] for g in d2["near"]), "忽略标记缺失"
+        req("/api/duplicates/unignore", "POST", {"paths": ignore_paths})
+        d3 = req("/api/duplicates", params={"threshold": threshold})[1]
+        assert d3["ignored_count"] == 0 and d3["near_count"] == d["near_count"], f"取消忽略后未恢复: {d3['ignored_count']} / {d3['near_count']}"
+        assert all(os.path.exists(p) for p in ignore_paths), "忽略操作不应移动或删除任何图片"
+        print("[OK] 近似分组口径（组内两两 ≤ 阈值、画幅一致）、证据字段与忽略/取消忽略（不动原图）")
 
         # ---- 3. 细化预设 CRUD ----
         pname = f"UI预设_{tag}"

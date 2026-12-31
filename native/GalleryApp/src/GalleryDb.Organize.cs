@@ -155,7 +155,7 @@ public sealed partial class GalleryDb
         return groups;
     }
 
-    public sealed record VariantCandidate(string PromptHash, List<string> Paths, int SeedCount);
+    public sealed record VariantCandidate(string PromptHash, List<string> Paths, int SeedCount, Dictionary<string, string> SeedByPath);
 
     public List<VariantCandidate> GetPromptVariantGroups(int maxGroups = 80, int maxMembers = 24)
     {
@@ -190,16 +190,55 @@ public sealed partial class GalleryDb
             }
             var paths = new List<string>();
             var seeds = new HashSet<string>(StringComparer.Ordinal);
+            var seedByPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (path, exif) in members)
             {
                 if (!PathSafety.IsInGalleryRoots(this, path)) continue;
                 paths.Add(path);
                 var m = seedRx.Match(exif ?? "");
-                if (m.Success) seeds.Add(m.Groups[1].Value);
+                if (m.Success)
+                {
+                    seeds.Add(m.Groups[1].Value);
+                    seedByPath[path] = m.Groups[1].Value;
+                }
             }
-            if (paths.Count >= 2) groups.Add(new VariantCandidate(hash, paths, seeds.Count));
+            if (paths.Count >= 2) groups.Add(new VariantCandidate(hash, paths, seeds.Count, seedByPath));
         }
         return groups;
+    }
+
+    // ---- 重复分组忽略（误报不再提示；只记签名，不动任何图片） ----
+
+    public HashSet<string> GetIgnoredDuplicateSignatures()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT signature FROM dup_ignores";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) set.Add(r.GetString(0));
+        return set;
+    }
+
+    public void IgnoreDuplicateGroup(string signature, string kind, int memberCount)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT OR REPLACE INTO dup_ignores(signature, kind, member_count, created_at) VALUES(@s, @k, @c, @t)";
+        cmd.Parameters.AddWithValue("@s", signature);
+        cmd.Parameters.AddWithValue("@k", kind ?? "");
+        cmd.Parameters.AddWithValue("@c", memberCount);
+        cmd.Parameters.AddWithValue("@t", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    public bool UnignoreDuplicateGroup(string signature)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM dup_ignores WHERE signature=@s";
+        cmd.Parameters.AddWithValue("@s", signature);
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     /// <summary>按标签类型统计被图片引用的次数（模型/ LoRA 健康检查用）。</summary>

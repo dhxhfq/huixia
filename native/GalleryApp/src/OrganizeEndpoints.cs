@@ -23,6 +23,37 @@ public static class OrganizeEndpoints
             await WriteJsonAsync(ctx, dup.GetGroups(threshold, 0));
         };
 
+        // 忽略 / 取消忽略一组（误报不再提示）。只记录组签名，不移动、不删除任何图片。
+        routes["POST /api/duplicates/ignore"] = async ctx =>
+        {
+            try
+            {
+                using var doc = await ReadJsonAsync(ctx);
+                var paths = GetStrList(doc.RootElement, "paths");
+                if (paths.Count < 2 || paths.Count > 500) { await WriteTextAsync(ctx, "paths 需包含 2..500 张图片路径", 400); return; }
+                string kind = GetStr(doc.RootElement, "kind", "");
+                if (kind is not ("exact" or "near" or "variants")) kind = "";
+                var res = dup.IgnoreGroup(paths, kind);
+                if (!res.Ok) { await WriteTextAsync(ctx, res.Error, 400); return; }
+                await WriteJsonAsync(ctx, new { ok = true, signature = res.Signature });
+            }
+            catch (JsonException) { await WriteTextAsync(ctx, "请求体不是合法 JSON", 400); }
+        };
+
+        routes["POST /api/duplicates/unignore"] = async ctx =>
+        {
+            try
+            {
+                using var doc = await ReadJsonAsync(ctx);
+                var paths = GetStrList(doc.RootElement, "paths");
+                if (paths.Count < 2 || paths.Count > 500) { await WriteTextAsync(ctx, "paths 需包含 2..500 张图片路径", 400); return; }
+                var res = dup.UnignoreGroup(paths);
+                if (!res.Ok) { await WriteTextAsync(ctx, res.Error, 400); return; }
+                await WriteJsonAsync(ctx, new { ok = true, signature = res.Signature, removed = res.Removed });
+            }
+            catch (JsonException) { await WriteTextAsync(ctx, "请求体不是合法 JSON", 400); }
+        };
+
         // ---- 细化参数预设 ----
         routes["GET /api/refine/presets"] = async ctx => await WriteJsonAsync(ctx, new { presets = db.ListRefinePresets() });
 

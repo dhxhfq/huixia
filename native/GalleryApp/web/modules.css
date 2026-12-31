@@ -331,18 +331,80 @@ body.dark .refine-job-error { color: #ff9e8f; }
 .ctx-hint { flex-shrink: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .ctx-item:hover .ctx-hint, .ctx-item:focus-visible .ctx-hint { color: var(--accent); }
 
-/* v1.5.0 整理视图：重复与变体 */
-.dup-groups { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 30px; }
-.dup-group { border: 1px solid var(--border, #d9dde3); border-radius: 10px; padding: 10px 12px; background: var(--panel, #fff); }
-.dup-group-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.dup-group-title { font-weight: 600; font-size: 14px; }
-.dup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.dup-item { border: 1px solid var(--border, #d9dde3); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--card, #fff); }
-.dup-item.is-selected { border-color: #d64545; box-shadow: 0 0 0 1px #d64545 inset; }
-.dup-check { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; user-select: none; }
-.dup-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; cursor: zoom-in; background: var(--bg-soft, #f2f4f7); }
-.dup-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dup-meta { font-size: 11px; color: var(--muted, #7a8492); }
+/* v1.13.0 整理视图：重复与变体（保留模型 + 与其它模块统一的卡片） */
+.dup-tools { gap: 8px; }
+.dup-threshold { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.dup-threshold select { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.dup-scan-hint { margin: 6px 0 0; }
+.dup-scan-hint:empty { display: none; }
+.dup-meta-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.dup-ignored-toggle { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+
+.dup-groups { display: flex; flex-direction: column; gap: 12px; padding: 0 2px 30px; }
+.dup-group { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--panel); }
+.dup-group.is-ignored { border-style: dashed; }
+.dup-group-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.dup-group-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dup-kind { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; line-height: 1.6; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap; }
+.dup-kind.is-exact { color: var(--info); background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 28%, var(--border)); }
+.dup-kind.is-near { color: var(--warning); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 28%, var(--border)); }
+.dup-kind.is-variants { color: var(--ai); background: var(--ai-soft); border-color: color-mix(in srgb, var(--ai) 28%, var(--border)); }
+.dup-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.dup-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dup-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 1.6; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap; }
+.dup-chip.is-accent { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 28%, var(--border)); }
+.dup-chip.is-success { color: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 28%, var(--border)); }
+.dup-chip.is-warn { color: var(--warning); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 28%, var(--border)); }
+
+.dup-primary { min-height: 32px; padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+.dup-primary:not([disabled]) { color: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 38%, var(--border)); font-weight: 600; }
+.dup-primary:not([disabled]):hover { background: color-mix(in srgb, var(--danger) 14%, var(--panel)); border-color: var(--danger); }
+.dup-primary[disabled] { opacity: .55; cursor: not-allowed; }
+.dup-more { min-height: 32px; width: 32px; padding: 0; font-size: 16px; line-height: 1; }
+
+.dup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 260px)); gap: 12px; justify-content: start; }
+.dup-card { position: relative; }
+.dup-card-cover { position: relative; }
+.dup-card-img { cursor: zoom-in; }
+/* 复选框 = 保留；必须重置全局 input 的 min-width/min-height/padding，否则会渲染出被撑大的第二个白框 */
+.dup-card-check { position: absolute; top: 6px; left: 6px; z-index: 3; width: 26px; height: 26px; display: grid; place-items: center; cursor: pointer; }
+.dup-card-check input {
+  appearance: none; -webkit-appearance: none;
+  width: 18px; height: 18px; min-width: 0; min-height: 0; flex: none;
+  padding: 0; margin: 0; cursor: pointer;
+  border: 1.5px solid color-mix(in srgb, var(--text) 34%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  box-shadow: 0 1px 3px rgb(20 28 45 / 26%);
+  transition: background-color .14s var(--motion-ease), border-color .14s var(--motion-ease);
+}
+.dup-card-check input:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.2 8.4l3 3 6.6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 12px 12px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.dup-card-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dup-card-badges { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 44px); }
+.dup-badge { padding: 1px 7px; border-radius: 999px; font-size: 11px; line-height: 1.6; color: #fff; background: var(--badge-color, rgb(20 24 32 / 72%)); }
+.dup-badge.is-fav { background: var(--accent); }
+.dup-card-facts { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 4px; flex-wrap: wrap; max-width: calc(100% - 76px); }
+.dup-fact { padding: 1px 7px; border-radius: 6px; font-size: 11px; line-height: 1.6; color: #fff; background: rgb(20 24 32 / 68%); }
+.dup-fact.is-muted { background: rgb(20 24 32 / 46%); }
+.dup-state-tag { position: absolute; right: 6px; bottom: 6px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.6; }
+.dup-card.is-keep { border-color: color-mix(in srgb, var(--accent) 58%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--shadow); }
+.dup-card.is-keep .dup-state-tag { color: #fff; background: var(--accent); }
+.dup-card.is-pending .dup-state-tag { color: var(--danger); background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent); }
+.dup-card-body { padding: 10px; gap: 3px; }
+.dup-card-name { font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dup-card-actions { gap: 6px; margin-top: 6px; padding-top: 6px; }
+
+.dup-preview { display: flex; flex-direction: column; gap: 8px; }
+.dup-preview-img { max-width: 100%; max-height: 56vh; object-fit: contain; display: block; margin: 0 auto; border-radius: 8px; background: var(--panel-2); }
+.dup-preview-path { word-break: break-all; }
+.dup-preview-nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
 
 /* 对比弹层：滑动 / 差分 */
 .compare-mode-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }

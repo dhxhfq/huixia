@@ -89,6 +89,55 @@ try {
   })()`);
   if (!results.duplicates?.visible || results.duplicates.tabs.length !== 3 || !results.duplicates.hasScan || !results.duplicates.stickyOps) throw new Error('duplicates view failed: ' + JSON.stringify(results.duplicates));
 
+  // 2.0 重复与变体：保留模型 + 统一卡片（复选框不被全局 input 样式撑大、卡片等宽、按钮等宽等高）
+  results.duplicatesCards = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.querySelector('#sideNav [data-view="duplicates"]').click();
+    await sleep(1200);
+    const section = document.getElementById('duplicatesView');
+    [...section.querySelectorAll('.snippet-cat-tabs button')].find((b) => b.textContent.includes('近似重复'))?.click();
+    let cards = [];
+    for (let i = 0; i < 60; i++) {
+      await sleep(500);
+      cards = [...section.querySelectorAll('.dup-card')];
+      const scanning = (section.querySelector('#dupScanHint')?.textContent || '').length > 0;
+      if (cards.length >= 2 && !scanning) break;
+    }
+    await sleep(600);
+    cards = [...section.querySelectorAll('.dup-card')];
+    const first = cards[0];
+    const cb = first?.querySelector('.dup-card-check input');
+    const box = cb?.getBoundingClientRect();
+    const actions = [...(first?.querySelectorAll('.dup-card-actions .button') || [])].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    const widths = cards.slice(0, 6).map((c) => Math.round(c.getBoundingClientRect().width));
+    const heights = cards.slice(0, 6).map((c) => Math.round(c.getBoundingClientRect().height));
+    const primary = section.querySelector('.dup-primary');
+    const before = { text: primary?.textContent || '', disabled: !!primary?.disabled, keep: section.querySelectorAll('.dup-card.is-keep').length };
+    first?.querySelector('.dup-card-actions .button')?.click();
+    await sleep(300);
+    const primaryAfter = section.querySelector('.dup-primary');
+    const after = { text: primaryAfter?.textContent || '', disabled: !!primaryAfter?.disabled, keep: section.querySelectorAll('.dup-card.is-keep').length };
+    const legacyItems = section.querySelectorAll('.dup-item').length;
+    const hasStateTag = !!first?.querySelector('.dup-state-tag');
+    document.querySelector('#sideNav [data-view="album"]').click();
+    await sleep(800);
+    return {
+      cardCount: cards.length, legacyItems, hasStateTag,
+      cbWidth: box ? Math.round(box.width) : 0, cbHeight: box ? Math.round(box.height) : 0,
+      actions, before, after, widths, heights,
+    };
+  })()`);
+  const dc = results.duplicatesCards;
+  if (!dc || dc.cardCount < 2 || dc.legacyItems !== 0 || !dc.hasStateTag) throw new Error('duplicates cards failed: ' + JSON.stringify(dc));
+  if (dc.cbWidth > 22 || dc.cbHeight > 22 || dc.cbWidth < 12) throw new Error('duplicates checkbox size wrong: ' + JSON.stringify(dc));
+  if (new Set(dc.widths).size !== 1 || Math.max(...dc.heights) - Math.min(...dc.heights) > 2) throw new Error('duplicates cards not uniform: ' + JSON.stringify(dc));
+  if (dc.actions.length !== 2 || dc.actions[0].w !== dc.actions[1].w || dc.actions[0].h !== dc.actions[1].h) throw new Error('duplicates card actions not equal: ' + JSON.stringify(dc.actions));
+  if (dc.before.keep !== 0 || !dc.before.disabled || dc.before.text !== '先选一张保留') throw new Error('near default keep must be empty: ' + JSON.stringify(dc.before));
+  if (dc.after.disabled || dc.after.keep !== 1 || !dc.after.text.startsWith('清理其余')) throw new Error('keep-one action failed: ' + JSON.stringify(dc.after));
+
   // 2.1 统一固定操作栏：相册工作流状态筛选条滚动时吸附在内容区顶部
   results.stickyGallery = await evalJs(`(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -22,6 +22,7 @@ const views = [{ scale: 1, tx: 0, ty: 0 }, { scale: 1, tx: 0, ty: 0 }];
 let syncView = true;
 let detailToken = 0;
 let compareMode = 'split'; // split 并排 | slider 滑动对比 | diff 像素差分
+let poolFiles = null; // 调用方限定候选范围（如「重复与变体」的某一组），为空时用当前图库列表
 
 export function initCompareModule() {
   uiHooks.openCompare = (files, opts) => void openCompareDialog(files, opts);
@@ -45,6 +46,7 @@ export async function openCompareDialog(files, opts = {}) {
   const list = (files || []).filter(Boolean).map((f) => (typeof f === 'string' ? { fullpath: f, name: f.split('\\').pop() } : f));
   if (list.length < 2) { showToast('双图对比需要 2 张图片'); return; }
   pair = [list[0], list[1]];
+  poolFiles = Array.isArray(opts.pool) && opts.pool.length >= 2 ? opts.pool.filter(Boolean) : null;
   compareMode = ['split', 'slider', 'diff'].includes(opts.mode) ? opts.mode : 'split';
   resetViews();
   if (elements.lightbox) elements.lightbox.hidden = true;
@@ -77,7 +79,7 @@ function updateTransform(idx, next) {
 function renderCompareShell() {
   const box = elements.compareModalBox;
   clear(box);
-  const optionList = state.files.slice(0, 200);
+  const optionList = (poolFiles || state.files).slice(0, 200);
   const makeSelect = (side) => h('select', {
     class: 'compare-select', title: side === 0 ? '更换左图' : '更换右图',
     on: { change: (e) => switchSide(side, e.target.value) },
@@ -220,7 +222,8 @@ function buildPane(idx) {
 }
 
 async function switchSide(side, fullpath) {
-  const picked = state.files.find((f) => f.fullpath === fullpath) || { fullpath, name: fullpath.split('\\').pop() };
+  const source = poolFiles || state.files;
+  const picked = source.find((f) => f.fullpath === fullpath) || { fullpath, name: fullpath.split('\\').pop() };
   pair[side] = picked;
   resetViews();
   renderCompareShell();

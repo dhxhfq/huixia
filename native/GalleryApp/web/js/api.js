@@ -187,6 +187,9 @@ export const getRefineLineage = async (path) => (await request('/api/refine/line
 export const getDuplicates = async (threshold = 8) => (await request('/api/duplicates', { params: { threshold } })).json();
 export const scanDuplicates = async () => (await request('/api/duplicates/scan', { method: 'POST', body: {} })).json();
 export const getDuplicateStatus = async () => (await request('/api/duplicates/status')).json();
+// 忽略 / 取消忽略一组（误报不再提示）；服务端只记录组签名，不动任何图片。
+export const ignoreDuplicateGroup = async (paths, kind = '') => (await request('/api/duplicates/ignore', { method: 'POST', body: { paths, kind } })).json();
+export const unignoreDuplicateGroup = async (paths) => (await request('/api/duplicates/unignore', { method: 'POST', body: { paths } })).json();
 
 export const getRefinePresets = async () => (await request('/api/refine/presets')).json();
 export const saveRefinePreset = async (payload) => (await request('/api/refine/presets/save', { method: 'POST', body: payload })).json();

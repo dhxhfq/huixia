@@ -195,6 +195,14 @@ public sealed partial class GalleryDb : IDisposable
               computed_at INTEGER NOT NULL DEFAULT 0
             );
 
+            -- 用户手动忽略的重复分组（误报不再提示）；signature 由组内路径稳定计算，成员变化后自动失效。
+            CREATE TABLE IF NOT EXISTS dup_ignores(
+              signature TEXT PRIMARY KEY,
+              kind TEXT NOT NULL DEFAULT '',
+              member_count INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS refine_presets(
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               name TEXT NOT NULL UNIQUE COLLATE NOCASE,
