@@ -272,6 +272,30 @@ def main():
             assert stop_res.get("stopped") is True, stop_res
         print("[OK] ComfyUI 服务控制台状态、启动校验与外部进程二次确认协议")
 
+        # ---- 5.0.1 一键导入探测：只读、候选数组结构合法、每个候选都指向含 main.py 的目录 ----
+        det = req("/api/comfy/detect")[1]
+        assert isinstance(det.get("candidates"), list), det
+        assert isinstance(det.get("truncated"), bool), det
+        assert det.get("origin"), det
+        for c in det["candidates"]:
+            assert c.get("dir") and os.path.isfile(os.path.join(c["dir"], "main.py")), c
+            assert os.path.isfile(os.path.join(c["dir"], "nodes.py")), f"候选必须像 ComfyUI（含 nodes.py）: {c}"
+            assert os.path.isdir(os.path.join(c["dir"], "comfy")) or os.path.isdir(os.path.join(c["dir"], "comfy_extras")), f"候选必须像 ComfyUI（含 comfy/ 或 comfy_extras/）: {c}"
+            assert c.get("source") in {"running", "env", "sibling", "scan"}, c
+            assert isinstance(c.get("valid"), bool), c
+        svc_after = req("/api/comfy/service")[1]
+        assert svc_after.get("service", {}).get("config", {}).get("dir") == svc.get("service", {}).get("config", {}).get("dir"), "探测不应写入配置"
+        print(f"[OK] 一键导入探测：候选 {len(det['candidates'])} 个，扫描目录 {det.get('scanned_dirs')}，截断={det['truncated']}")
+
+        # ---- 5.0.2 离线时界面只拿到结论与错误码，底层异常文本不直接进 error ----
+        if not q["online"]:
+            assert q.get("error_code") == "unreachable", q
+            assert "积极拒绝" not in (q.get("error") or ""), q
+        if not svc["online"]:
+            assert svc.get("error_code") == "unreachable", svc
+            assert "积极拒绝" not in (svc.get("error") or ""), svc
+        print("[OK] 离线状态只回结论与错误码，不回底层异常原文")
+
         # ---- 5.1 使用统计：最近 14 个自然日补零；移入回收站的历史 meta 不计入状态分布 ----
         def pending_stat_count() -> int:
             data = req("/api/analytics")[1]

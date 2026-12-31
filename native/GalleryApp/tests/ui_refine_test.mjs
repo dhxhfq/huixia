@@ -64,6 +64,34 @@ try {
     };
   })()`);
 
+  // 1.1 引擎卡片：状态细分、一键导入 / 手动填写、提示标，且不在界面透出底层连接异常原文
+  results.servicePanel = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const host = document.getElementById('refineServiceHost');
+    if (!host) return { missing: true };
+    for (let i = 0; i < 25; i++) { await sleep(200); if (host.querySelector('.refine-service-title')) break; }
+    const viewText = document.getElementById('refineView')?.innerText || '';
+    const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent.trim());
+    const detect = await fetch('/infinite_image_browsing/api/comfy/detect').then((r) => r.json()).catch(() => null);
+    const before = {
+      state: host.querySelector('.refine-service-state')?.textContent || '',
+      buttons,
+      kpi: document.getElementById('refineKpiComfy')?.textContent || '',
+      tipCount: host.querySelectorAll('.info-tip').length,
+      rawErrorLeak: /积极拒绝|ECONNREFUSED|目标计算机|无法连接 ComfyUI：/.test(viewText),
+      detectIsArray: Array.isArray(detect?.candidates),
+      detectShapeOk: (detect?.candidates || []).every((c) => typeof c.dir === 'string' && typeof c.source === 'string' && c.dir.length > 0),
+    };
+    // 点一次「一键导入」：只写入测试数据目录里的启动配置，不启动任何进程
+    const importBtn = [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === '一键导入');
+    importBtn?.click();
+    await sleep(1200);
+    for (let i = 0; i < 25; i++) { await sleep(200); if (host.querySelector('.refine-service-title')) break; }
+    const afterState = host.querySelector('.refine-service-state')?.textContent || '';
+    const afterButtons = [...host.querySelectorAll('button')].map((b) => b.textContent.trim());
+    return { ...before, clicked: Boolean(importBtn), afterState, afterButtons, stillRendered: Boolean(host.querySelector('.refine-service-title')) };
+  })()`);
+
   // 2. 灯箱「细化 / 放大」按钮 → 细化参数弹窗（离线/在线两种状态都只检查结构，绝不点提交）
   results.lightboxDialog = await evalJs(`(async () => {
     document.querySelector('#sideNav [data-view="album"]').click();
@@ -151,6 +179,22 @@ try {
   if (!s.hasList) failed.push('任务页缺少 #refineJobsList');
   if (!s.hasQueue) failed.push('任务页缺少 #refineQueuePanel');
   if (s.kpiCount !== 4) failed.push('任务页应有 4 个状态概览卡: ' + JSON.stringify(s));
+
+  const sp = results.servicePanel || {};
+  const allowedStates = ['待配置', '未运行', '端口被占用', '启动中…', '状态未知', '远程地址'];
+  if (sp.missing) failed.push('任务页缺少引擎卡片');
+  else {
+    if (!sp.buttons?.includes('一键导入')) failed.push('引擎卡片缺少「一键导入」: ' + JSON.stringify(sp.buttons));
+    if (!sp.buttons?.includes('手动填写')) failed.push('引擎卡片缺少「手动填写」: ' + JSON.stringify(sp.buttons));
+    if (!(sp.tipCount >= 1)) failed.push('引擎卡片缺少操作说明提示标');
+    if (sp.rawErrorLeak) failed.push('界面透出了底层连接异常原文');
+    if (!sp.detectIsArray || !sp.detectShapeOk) failed.push('探测接口返回结构异常');
+    if (!sp.clicked) failed.push('未能点击「一键导入」');
+    if (!sp.stillRendered) failed.push('一键导入后引擎卡片未恢复渲染');
+    const online = /^在线/.test(sp.state || '');
+    if (!online && !allowedStates.includes(sp.state)) failed.push('引擎状态文案不在允许集合内: ' + JSON.stringify(sp.state));
+    if (!online && !allowedStates.includes(sp.afterState || '')) failed.push('导入后引擎状态文案不在允许集合内: ' + JSON.stringify(sp.afterState));
+  }
 
   const d = results.lightboxDialog || {};
   if (!d.visible) failed.push('灯箱未显示「细化 / 放大」按钮');

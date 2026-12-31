@@ -165,6 +165,7 @@ export const exportCleanImages = async (paths, dir = '') => (await request('/api
 export const getExportDefaults = async () => (await request('/api/export/defaults')).json();
 export const getComfyStatus = async () => (await request('/api/comfy/status')).json();
 export const getComfyService = async () => (await request('/api/comfy/service')).json();
+export const detectComfyService = async () => (await request('/api/comfy/detect')).json();
 export const saveComfyServiceConfig = async (body) => (await request('/api/comfy/config', { method: 'POST', body })).json();
 export const startComfyService = async (body = {}) => (await request('/api/comfy/start', { method: 'POST', body })).json();
 export const stopComfyService = async (force = false) => (await request('/api/comfy/stop', { method: 'POST', body: { force } })).json();

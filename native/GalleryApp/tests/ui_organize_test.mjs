@@ -228,6 +228,61 @@ try {
   })()`);
   if (!results.health?.hasBtn || !results.health.showsResult) throw new Error('health check UI failed: ' + JSON.stringify(results.health));
 
+  // 4.2 提示标：全站只有一层浮层、按视口夹取与翻转、不叠加原生 title
+  results.tooltips = await evalJs(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    const layers = () => [...document.querySelectorAll('.tip-layer')];
+    let base = [...document.querySelectorAll('.info-tip')].find((e) => e.getClientRects().length > 0);
+    let created = false;
+    if (!base) {
+      base = document.createElement('span');
+      base.className = 'info-tip';
+      base.dataset.tip = '测试提示：浮层必须夹取在视口内，并在下方空间不足时向上翻转。';
+      base.style.position = 'fixed';
+      base.style.left = '40%';
+      base.style.top = '40%';
+      document.body.appendChild(base);
+      created = true;
+    }
+    base.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await sleep(80);
+    const first = layers()[0];
+    const firstRect = first ? first.getBoundingClientRect() : null;
+    const shown = !!first && !first.hidden && first.textContent === (base.dataset.tip || '');
+    const inViewport = !!firstRect && firstRect.left >= -0.5 && firstRect.right <= vw + 0.5 && firstRect.top >= -0.5 && firstRect.bottom <= vh + 0.5;
+    base.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+    await sleep(80);
+    const hiddenAfterOut = !first || first.hidden;
+
+    // 贴右下角的提示标：浮层必须夹取在视口内，并向上翻转
+    const probe = base.cloneNode(true);
+    probe.style.position = 'fixed';
+    probe.style.right = '2px';
+    probe.style.bottom = '2px';
+    probe.style.zIndex = '9999';
+    document.body.appendChild(probe);
+    probe.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await sleep(120);
+    const layer = layers()[0];
+    const rect = layer.getBoundingClientRect();
+    const probeRect = probe.getBoundingClientRect();
+    const clamped = rect.left >= -0.5 && rect.right <= vw + 0.5 && rect.top >= -0.5 && rect.bottom <= vh + 0.5;
+    const flipped = rect.bottom <= probeRect.top + 0.5;
+    const layerCount = layers().length;
+    const noNativeAfter = !document.querySelector('.info-tip[title]');
+    probe.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+    probe.remove();
+    if (created) base.remove();
+    await sleep(80);
+    return { shown, inViewport, hiddenAfterOut, clamped, flipped, layerCount, noNativeAfter, hiddenAfterProbe: !layer || layer.hidden };
+  })()`);
+  const tp = results.tooltips || {};
+  if (tp.noTip || !tp.shown || !tp.inViewport || !tp.hiddenAfterOut || !tp.clamped || !tp.flipped || tp.layerCount !== 1 || !tp.noNativeAfter || !tp.hiddenAfterProbe) {
+    throw new Error('tooltip layer failed: ' + JSON.stringify(tp));
+  }
+
   // 4.1 LoRA 多选批量条、右键删除菜单与二次确认（只取消，不真正删除夹具文件）
   results.loraManage = await evalJs(`(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -391,7 +446,7 @@ try {
     throw new Error('batch refine dialog UI failed: ' + JSON.stringify(results.batchDialog));
   }
 
-  // 7. 对比弹窗：滑动对比 + 像素差分
+  // 7. 对比弹窗：图位缩略图 / 换图选择器 / 滑动对比（键盘 + 拖动）/ 像素差分
   results.compareModes = await evalJs(`(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const cards = document.querySelectorAll('#grid [data-fullpath]');
@@ -400,32 +455,84 @@ try {
     await sleep(300);
     document.getElementById('batchCompareBtn').click();
     await sleep(1400);
-    const splitPanes = document.querySelectorAll('#compareModalBox .compare-pane').length;
-    document.querySelector('#compareModalBox [data-compare-mode="slider"]').click();
-    await sleep(500);
-    const sliderStage = !!document.querySelector('#compareModalBox .compare-slider-stage');
-    const sliderImgs = document.querySelectorAll('#compareModalBox .compare-slider-stage img').length;
-    const range = document.querySelector('#compareModalBox .compare-slider-range');
-    range.value = '30'; range.dispatchEvent(new Event('input', { bubbles: true }));
+    const box = document.getElementById('compareModalBox');
+    const splitPanes = box.querySelectorAll('.compare-pane').length;
+    const slots = box.querySelectorAll('.compare-slot').length;
+    const slotThumbs = box.querySelectorAll('.compare-slot img').length;
+    const legacySelects = box.querySelectorAll('select').length;
+    const closeIsIcon = !!box.querySelector('.compare-close-btn svg');
+    const modePad = parseFloat(getComputedStyle(box.querySelector('.compare-mode-bar')).paddingLeft) || 0;
+    const hostPad = parseFloat(getComputedStyle(box.querySelector('.compare-stage-host')).paddingLeft) || 0;
+
+    // 换图选择器：点图位打开小图网格，Esc 只关选择器、弹层保持打开
+    box.querySelector('.compare-slot').click();
+    await sleep(300);
+    const picker = document.querySelector('.compare-picker');
+    const pickerItems = picker ? picker.querySelectorAll('.compare-picker-item').length : 0;
+    const pickerInViewport = (() => {
+      if (!picker) return false;
+      const r = picker.getBoundingClientRect();
+      return r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 && r.top >= -0.5 && r.bottom <= document.documentElement.clientHeight + 0.5;
+    })();
+    document.querySelector('#compareModalBox .compare-slot').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(200);
+    const pickerClosed = !document.querySelector('.compare-picker');
+    const modalStillOpen = !document.getElementById('compareModal').hidden;
+
+    // 滑动对比：画框不超出舞台、键盘与拖动都能移动分界、没有重复的 range 控件
+    box.querySelector('[data-compare-mode="slider"]').click();
+    await sleep(900);
+    const frame = box.querySelector('.compare-slider-frame');
+    const frameRect = frame?.getBoundingClientRect();
+    const bodyRect = box.querySelector('.compare-slider-body')?.getBoundingClientRect();
+    const frameFits = !!frameRect && !!bodyRect && frameRect.width <= bodyRect.width + 1 && frameRect.height <= bodyRect.height + 1;
+    const imgs = box.querySelectorAll('.compare-slider-frame img').length;
+    const noRange = !box.querySelector('.compare-slider-range');
+    frame?.focus();
+    frame?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     await sleep(150);
-    const clip = document.querySelector('#compareModalBox .compare-slider-top')?.style.clipPath || '';
-    document.querySelector('#compareModalBox [data-compare-mode="diff"]').click();
-    let diffOk = false, canvasW = 0, note = '';
+    const clipAfterKey = box.querySelector('.compare-slider-top')?.style.clipPath || '';
+    if (frame && frameRect) {
+      const x = frameRect.left + frameRect.width * 0.3;
+      const fire = (type) => frame.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: frameRect.top + 10, button: 0, pointerId: 1 }));
+      fire('pointerdown'); fire('pointermove'); fire('pointerup');
+    }
+    await sleep(150);
+    const clipAfterDrag = box.querySelector('.compare-slider-top')?.style.clipPath || '';
+    const ariaNow = frame?.getAttribute('aria-valuenow') || '';
+
+    // 像素差分：画布 + 图例 + 统计
+    box.querySelector('[data-compare-mode="diff"]').click();
+    let diffOk = false;
+    let canvasW = 0;
+    let statsText = '';
     for (let i = 0; i < 30; i++) {
       await sleep(300);
-      const canvas = document.querySelector('#compareModalBox .compare-diff-canvas');
+      const canvas = box.querySelector('.compare-diff-canvas');
       canvasW = canvas?.width || 0;
-      note = document.querySelector('#compareModalBox .compare-diff-wrap')?.parentElement?.innerText || '';
-      if (canvasW > 0 && /差异像素占比|差分计算失败/.test(note)) { diffOk = note.includes('差异像素占比'); break; }
+      statsText = box.querySelector('.compare-diff-stats')?.innerText || '';
+      if (canvasW > 0 && /差异像素/.test(statsText)) { diffOk = true; break; }
     }
+    const legend = !!box.querySelector('.compare-diff-scale');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(200);
     document.getElementById('batchBackBtn')?.click();
     await sleep(300);
-    return { splitPanes, sliderStage, sliderImgs, clip, diffOk, canvasW, note: note.slice(0, 80) };
+    return {
+      splitPanes, slots, slotThumbs, legacySelects, closeIsIcon, modePad, hostPad,
+      pickerItems, pickerInViewport, pickerClosed, modalStillOpen,
+      frameFits, imgs, noRange, clipAfterKey, clipAfterDrag, ariaNow,
+      diffOk, canvasW, legend, statsText: statsText.slice(0, 80),
+    };
   })()`);
-  if (results.compareModes?.splitPanes !== 2 || !results.compareModes.sliderStage || results.compareModes.sliderImgs !== 2 || !results.compareModes.clip.includes('70%') || !results.compareModes.diffOk) {
-    throw new Error('compare modes UI failed: ' + JSON.stringify(results.compareModes));
+  const cm = results.compareModes || {};
+  if (cm.splitPanes !== 2 || cm.slots !== 2 || cm.slotThumbs !== 2 || cm.legacySelects !== 0 || !cm.closeIsIcon
+    || !(cm.modePad > 0) || !(cm.hostPad > 0)
+    || !(cm.pickerItems >= 2) || !cm.pickerInViewport || !cm.pickerClosed || !cm.modalStillOpen
+    || !cm.frameFits || cm.imgs !== 2 || !cm.noRange
+    || !cm.clipAfterKey.includes('52%') || !cm.clipAfterDrag.includes('70%') || cm.ariaNow !== '30'
+    || !cm.diffOk || !cm.legend) {
+    throw new Error('compare modes UI failed: ' + JSON.stringify(cm));
   }
 } catch (e) {
   results.error = e.message;

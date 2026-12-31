@@ -11,7 +11,7 @@ import { initContextMenu } from './context_menu.js';
 import { initInspector } from './inspector.js';
 import { applySavedTheme, initSettings, openSettingsDialog, updateThemeButtonText } from './settings.js';
 import { openCustomModal } from './modal.js';
-import { h } from './dom.js';
+import { h, initFocusMode, initTooltips } from './dom.js';
 import { initLoraModule, loadLorasView } from './loras.js';
 import { initAnalyticsModule, loadAnalyticsView } from './analytics.js';
 import { initRecipeModule, loadRecipesView, saveCurrentImageAsRecipe } from './recipes.js';
@@ -352,6 +352,8 @@ function updateStickyOpsState() {
 }
 
 function bindEvents() {
+  initTooltips();
+  initFocusMode();
   initConfirm();
   initBatch({ render: () => { renderLoadedFiles(); updateBatchUI(); }, loadImages, updateRecycleCount, openImage });
   initLightbox({ loadImages: (opts) => loadImages(opts), reloadImagesPreservingCount: (minCount) => reloadImagesPreservingCount(minCount), updateRecycleCount });

@@ -33,7 +33,8 @@ public static class ComfyPreflight
         var sys = await client.GetRawAsync(origin, "/system_stats");
         if (!sys.Ok)
         {
-            issues.Add($"无法连接 ComfyUI（{origin}）：{sys.Error}。请确认 ComfyUI 已启动，或在设置里检查服务地址。");
+            // 预检失败原因只给结论与下一步，底层异常文本不进界面
+            issues.Add($"无法连接 ComfyUI（{origin}）。请确认 ComfyUI 已启动，或在设置里检查服务地址。");
             return new PreflightReport(false, issues, warnings, checkedNodes);
         }
 

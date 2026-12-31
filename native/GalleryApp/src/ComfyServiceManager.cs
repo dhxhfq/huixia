@@ -302,7 +302,7 @@ public sealed class ComfyServiceManager
     private string? AutoDetectDir()
     {
         string? envDir = Environment.GetEnvironmentVariable("COMFYUI_DIR");
-        if (!string.IsNullOrWhiteSpace(envDir) && File.Exists(Path.Combine(envDir.Trim(), "main.py")))
+        if (!string.IsNullOrWhiteSpace(envDir) && LooksLikeComfyDir(envDir.Trim()))
             return envDir.Trim();
 
         string root = AppPaths.ProjectRoot;
@@ -319,7 +319,7 @@ public sealed class ComfyServiceManager
             try
             {
                 string full = Path.GetFullPath(candidate);
-                if (File.Exists(Path.Combine(full, "main.py"))) return full;
+                if (LooksLikeComfyDir(full)) return full;
             }
             catch { }
         }
@@ -335,6 +335,199 @@ public sealed class ComfyServiceManager
             Path.Combine(dir, "python_embeded", "python.exe"),
         ];
         return candidates.FirstOrDefault(File.Exists) ?? "";
+    }
+
+    /// <summary>
+    /// 「一键导入」用的只读探测：不写配置、不启动进程。
+    /// 顺序：正在监听配置端口的进程 → 环境变量 COMFYUI_DIR → 项目同级目录 → 固定盘受限扫描。
+    /// 扫描为广度优先、深度 ≤ 3，目录数与耗时双上限，并优先进入"看起来像工作目录"的名字；
+    /// 被上限截断时 truncated=true，前端据此提示改用手动填写。
+    /// 每个候选都要求目录结构像 ComfyUI（main.py + nodes.py + comfy/ 或 comfy_extras/），
+    /// 只含 main.py 的 Python 包、脚本工程一律不算，避免把无关目录塞进候选列表；
+    /// python 由 AutoDetectPython 推断，找不到时 valid=false（前端提示导入后手动补全）。
+    /// </summary>
+    public JsonObject DetectCandidates()
+    {
+        var origin = ComfyClient.GetOrigin(_db);
+        int? port = TryGetLoopbackPort(origin);
+        var seen = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+
+        void Add(string? dir, string source, int? listeningPid = null)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            string full;
+            try { full = Path.GetFullPath(dir.Trim().Trim('"')); }
+            catch { return; }
+            if (seen.ContainsKey(full)) return;
+            if (!LooksLikeComfyDir(full)) return;
+            string python = AutoDetectPython(full);
+            seen[full] = new JsonObject
+            {
+                ["dir"] = full,
+                ["python"] = python,
+                ["valid"] = python.Length > 0,
+                ["source"] = source,
+                ["running"] = listeningPid != null,
+                ["pid"] = listeningPid,
+                ["port"] = listeningPid != null ? port : null,
+            };
+            order.Add(full);
+        }
+
+        // 1) 正在监听配置端口的进程：从可执行文件向上找 ComfyUI 根目录（python 常在 .venv\Scripts 或 python_embeded 下）
+        if (port is int listenPort && FindListeningPid(listenPort) is int pid)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                string? exe = null;
+                try { exe = proc.MainModule?.FileName; } catch { }
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    var dirInfo = new DirectoryInfo(Path.GetDirectoryName(exe) ?? "");
+                    for (int depth = 0; depth < 6 && dirInfo != null; depth++, dirInfo = dirInfo.Parent)
+                    {
+                        if (!LooksLikeComfyDir(dirInfo.FullName)) continue;
+                        Add(dirInfo.FullName, "running", pid);
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // 2) 环境变量与项目同级目录
+        string? envDir = Environment.GetEnvironmentVariable("COMFYUI_DIR");
+        if (!string.IsNullOrWhiteSpace(envDir)) Add(envDir, "env");
+
+        string root = AppPaths.ProjectRoot;
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            foreach (var name in new[] { "ComfyUI", "ComfyUI-master" })
+            {
+                foreach (var up in new[] { "..", Path.Combine("..", "..") })
+                {
+                    try { Add(Path.Combine(root, up, name), "sibling"); } catch { }
+                }
+            }
+        }
+
+        // 3) 固定盘受限扫描
+        const int maxDirs = 8000;
+        const int maxMs = 3000;
+        const int maxDepth = 3;
+        var sw = Stopwatch.StartNew();
+        int scanned = 0;
+        bool truncated = false;
+        var likely = new Queue<(string Path, int Depth)>();
+        var other = new Queue<(string Path, int Depth)>();
+
+        string projectDrive = "";
+        try { projectDrive = Path.GetPathRoot(Path.GetFullPath(root)) ?? ""; } catch { }
+        var drives = DriveInfo.GetDrives()
+            .Where(d => d.IsReady && d.DriveType == DriveType.Fixed)
+            .OrderByDescending(d => projectDrive.Length > 0 && d.RootDirectory.FullName.Equals(projectDrive, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var drive in drives)
+        {
+            try { likely.Enqueue((drive.RootDirectory.FullName, 0)); } catch { }
+        }
+
+        while (likely.Count > 0 || other.Count > 0)
+        {
+            if (scanned >= maxDirs || sw.ElapsedMilliseconds > maxMs) { truncated = true; break; }
+            var (current, depth) = likely.Count > 0 ? likely.Dequeue() : other.Dequeue();
+            string[] subs;
+            try { subs = Directory.GetDirectories(current); }
+            catch { continue; }
+            foreach (var sub in subs)
+            {
+                scanned++;
+                string name;
+                try { name = Path.GetFileName(sub); }
+                catch { continue; }
+                if (IsSkippedDirName(name)) continue;
+                try
+                {
+                    if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch { continue; }
+                if (LooksLikeComfyDir(sub)) { Add(sub, "scan"); continue; }
+                if (depth + 1 > maxDepth) continue;
+                (LooksRelevantDirName(name) ? likely : other).Enqueue((sub, depth + 1));
+            }
+        }
+
+        var list = new JsonArray();
+        foreach (var key in order) list.Add(seen[key]);
+        AppPaths.Log($"Comfy detect: candidates={order.Count}, scanned={scanned}, truncated={truncated}, ms={sw.ElapsedMilliseconds}");
+        return new JsonObject
+        {
+            ["origin"] = origin,
+            ["port"] = port,
+            ["candidates"] = list,
+            ["truncated"] = truncated,
+            ["scanned_dirs"] = scanned,
+        };
+    }
+
+    private static bool IsSkippedDirName(string name)
+    {
+        if (name.Length == 0) return true;
+        if (name[0] == '.' || name[0] == '$') return true;
+        return name.Equals("Windows", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ProgramData", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("AppData", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Recovery", StringComparison.OrdinalIgnoreCase)
+            // Python 发行版与依赖树：里面到处是 main.py，扫进去只会拖慢探测
+            || name.Equals("site-packages", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("lib2to3", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("unittest", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Lib", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Scripts", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("python_embeded", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("bin", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("dist", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Cache", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Caches", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Temp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Logs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 目录结构是否像 ComfyUI：main.py + nodes.py +（comfy/ 或 comfy_extras/）。
+    /// 只含 main.py 的 Python 包、脚本工程、测试目录都不算，避免「一键导入」给出无关候选。
+    /// </summary>
+    private static bool LooksLikeComfyDir(string dir)
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(dir, "main.py"))) return false;
+            if (!File.Exists(Path.Combine(dir, "nodes.py"))) return false;
+            return Directory.Exists(Path.Combine(dir, "comfy"))
+                || Directory.Exists(Path.Combine(dir, "comfy_extras"));
+        }
+        catch { return false; }
+    }
+
+    private static readonly string[] LikelyDirTokens =
+    [
+        "comfy", "ai", "sd", "stable", "work", "tool", "soft", "app", "model",
+        "data", "project", "dev", "code", "src", "download", "desktop", "document",
+        "user", "program", "temp", "2026", "2025", "2024",
+    ];
+
+    private static bool LooksRelevantDirName(string name)
+    {
+        string lower = name.ToLowerInvariant();
+        foreach (var token in LikelyDirTokens)
+            if (lower.Contains(token, StringComparison.Ordinal)) return true;
+        return false;
     }
 
     private static int? TryGetLoopbackPort(string origin)

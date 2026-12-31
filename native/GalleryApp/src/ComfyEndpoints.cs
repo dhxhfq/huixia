@@ -31,6 +31,13 @@ public static class ComfyEndpoints
             await WriteJsonAsync(ctx, node);
         };
 
+        routes["GET /api/comfy/detect"] = async ctx =>
+        {
+            // 只读探测（可能遍历磁盘），放到线程池执行，避免占住请求线程
+            var result = await Task.Run(() => services.DetectCandidates());
+            await WriteJsonAsync(ctx, result);
+        };
+
         routes["POST /api/comfy/config"] = async ctx =>
         {
             try

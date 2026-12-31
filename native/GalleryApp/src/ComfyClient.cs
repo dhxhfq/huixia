@@ -76,7 +76,8 @@ public sealed class ComfyClient
     {
         var sys = await GetRawAsync(origin, "/system_stats");
         if (!sys.Ok)
-            return new { online = false, origin, version = "", ram_free_gb = 0, queue_running = 0, queue_pending = 0, queue_remaining = 0, error = "无法连接 ComfyUI：" + sys.Error };
+            // 界面只展示可执行的结论；底层异常文本（套接字/超时）留在 error_detail 里供排查，不直接抛给用户
+            return new { online = false, origin, version = "", ram_free_gb = 0, queue_running = 0, queue_pending = 0, queue_remaining = 0, error_code = "unreachable", error = $"无法连接 ComfyUI（{origin}）", error_detail = sys.Error };
 
         string version = "";
         double ramFreeGb = 0;

@@ -5,7 +5,7 @@ button,input,select{font:inherit}
 .toolbar{position:sticky;z-index:10;top:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--panel-bg)}
 .toolbar h1{margin:0 4px 0 0;font-size:17px;font-weight:650}.toolbar-status,.search-label,.scope-label{color:var(--muted);font-size:13px}.toolbar-spacer{flex:1}
 input,select,.button{min-height:36px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text)}input{min-width:190px}.button{cursor:pointer}.button:hover{border-color:#c6cbd3;background:#fafafa}.button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--brand);outline-offset:2px}.button:disabled{cursor:wait;opacity:.65}.button-primary{border-color:var(--brand);background:var(--brand);color:#fff}.button-primary:hover{border-color:#cf5730;background:#cf5730}
-.toolbar select#tagType{min-width:110px;max-width:150px}.toolbar select#tagValue{min-width:130px;max-width:210px}.toolbar select:disabled{color:var(--muted);background:#f7f7f8}
+.toolbar select#tagType{min-width:110px;max-width:150px}.toolbar select#tagValue{min-width:130px;max-width:210px}
 .native-link{padding:7px 4px;color:var(--muted);font-size:13px;text-decoration:none}.native-link:hover{color:var(--text);text-decoration:underline}
 .button-danger{border-color:#e8b4a6;color:#b23c17}.button-danger:hover{border-color:#d18a72;background:#fff5f2}
 #recycleBtn[aria-pressed="true"]{border-color:var(--brand);background:#fff3ee;color:#b23c17}

@@ -131,7 +131,8 @@ public static class OrganizeEndpoints
             var q = await client.GetRawAsync(origin, "/queue");
             if (!q.Ok)
             {
-                await WriteJsonAsync(ctx, new { online = false, origin, error = "无法连接 ComfyUI：" + q.Error, running = Array.Empty<object>(), pending = Array.Empty<object>(), running_count = 0, pending_count = 0 });
+                // 离线是常态（引擎未启动）：只回结论与错误码，底层异常文本放 error_detail，不在界面直接显示
+                await WriteJsonAsync(ctx, new { online = false, origin, error_code = "unreachable", error = $"无法连接 ComfyUI（{origin}）", error_detail = q.Error, running = Array.Empty<object>(), pending = Array.Empty<object>(), running_count = 0, pending_count = 0 });
                 return;
             }
             var ours = new Dictionary<string, RefineJobRow>(StringComparer.OrdinalIgnoreCase);

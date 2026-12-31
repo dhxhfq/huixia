@@ -1,5 +1,5 @@
 import {
-  API_BASE, ackRefineJobs, batchQueueRefine, cancelRefineJob, deleteRefinePreset, getComfyService, getRefineJobs, getRefineLineage,
+  API_BASE, ackRefineJobs, batchQueueRefine, cancelRefineJob, deleteRefinePreset, detectComfyService, getComfyService, getRefineJobs, getRefineLineage,
   getRefineOptions, getRefinePresets, getRefineQueueDetail, prepareRefine, queueRefine, retryRefineJob, saveComfyServiceConfig,
   saveRefinePreset, startComfyService, stopComfyService,
 } from './api.js';
@@ -167,7 +167,7 @@ export async function loadRefineView() {
     h('div', { class: 'refine-kpi-value', id: 'refineKpiWaiting', text: '—' }),
     h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarWaiting' })));
   const doneKpi = h('div', { class: 'refine-kpi is-ok' },
-    h('div', { class: 'refine-kpi-label', text: '最近完成' }),
+    h('div', { class: 'refine-kpi-label', text: '最近完成（近 30 条）' }),
     h('div', { class: 'refine-kpi-value', id: 'refineKpiDone', text: '—' }),
     h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarDone' })));
   const comfyKpi = h('div', { class: 'refine-kpi is-comfy' },
@@ -182,7 +182,9 @@ export async function loadRefineView() {
   host.appendChild(h('div', { class: 'refine-page' },
     h('div', { class: 'sticky-ops' },
       h('div', { class: 'refine-page-head' },
-        h('p', { class: 'refine-page-sub', text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' }),
+        h('p', { class: 'refine-page-sub' },
+          h('span', { text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' }),
+          infoTip('上方三张指标卡只统计绘匣自己的细化任务；「ComfyUI / 内存」与下方实时队列反映 ComfyUI 引擎本身（含外部提交的任务，绘匣任务会标注）。')),
         h('button', { class: 'button', text: '刷新', on: { click: () => void refreshPage() } }))),
     h('div', { class: 'refine-kpi-grid' }, runningKpi, waitingKpi, doneKpi, comfyKpi),
     h('section', { class: 'refine-panel refine-dist-panel' },
@@ -282,17 +284,35 @@ function renderDistribution(jobs, counts) {
   host.appendChild(legend);
 }
 
+const SERVICE_TIP = '一键导入：自动探测本机 ComfyUI（先看正在监听当前端口的进程，再看环境变量与项目同级目录，最后有限扫描磁盘；候选必须同时有 main.py、nodes.py 与 comfy/ 目录，避免把无关的 Python 工程算进来），命中后写入目录与 Python；探测不到或没找到 Python 时请点「手动填写」。手动填写：目录需包含 main.py，Python 建议用 ComfyUI 自带的 .venv / venv。启动服务只在你点击时发生；绘匣不会改 ComfyUI 配置，也不会在队列失败时自动重启。关闭非绘匣启动的进程前会再次确认。地址不是本机回环时这里只读，不提供启停与配置。';
+const CANDIDATE_SOURCES = { running: '正在运行', env: '环境变量 COMFYUI_DIR', sibling: '项目同级目录', scan: '磁盘扫描' };
+
+function isPythonProcess(name) {
+  return String(name || '').toLowerCase().startsWith('python');
+}
+
+function setComfyKpi(text, barWidth) {
+  const value = document.getElementById('refineKpiComfy');
+  if (value) value.textContent = text;
+  const bar = document.getElementById('refineBarComfy');
+  if (bar) bar.style.width = `${Math.max(0, Math.min(100, Number(barWidth) || 0))}%`;
+}
+
 async function refreshServicePanel(host) {
   if (!host || !host.isConnected || serviceActionBusy) return;
   let data = null;
   try { data = await getComfyService(); }
-  catch (e) {
+  catch {
+    if (!host.isConnected) return;
     clear(host);
-    host.appendChild(h('div', { class: 'refine-service is-offline' },
-      h('span', { class: 'refine-service-dot' }),
-      h('div', { class: 'refine-service-info' },
-        h('strong', { text: 'ComfyUI 服务状态读取失败' }),
-        h('span', { class: 'module-card-meta', text: errText(e) }))));
+    host.className = 'refine-service is-offline';
+    host.appendChild(h('div', { class: 'refine-service-info' },
+      h('div', { class: 'refine-service-title' },
+        h('span', { class: 'refine-service-dot' }),
+        h('strong', { text: 'ComfyUI 引擎' }),
+        h('span', { class: 'refine-service-state is-offline', text: '状态未知' })),
+      h('div', { class: 'refine-service-meta', text: '读取服务状态失败，稍后自动重试。' })));
+    setComfyKpi('状态未知', 0);
     return;
   }
   if (!host.isConnected) return;
@@ -300,19 +320,40 @@ async function refreshServicePanel(host) {
   const cfg = svc.config || {};
   const online = Boolean(data.online);
   const starting = Boolean(svc.starting);
-  const stateCls = online ? 'is-online' : starting ? 'is-starting' : 'is-offline';
+  const listenerPid = svc.listener_pid ?? null;
+  const blocked = !online && !starting && listenerPid != null;
+  const unconfigured = !cfg.valid;
+  // 远程地址只读：既不能启停本机进程，也不该引导用户去填本机目录
+  const manageable = svc.manageable !== false;
+  const stateCls = online ? 'is-online' : starting ? 'is-starting' : blocked ? 'is-blocked' : 'is-offline';
   const stateText = online
     ? `在线${data.version ? ` · v${data.version}` : ''}`
-    : starting ? '启动中…' : cfg.valid ? '已停止' : '待配置';
+    : !manageable ? '远程地址'
+    : starting ? '启动中…' : blocked ? '端口被占用' : unconfigured ? '待配置' : '未运行';
   const queueLoad = online
     ? Math.min(100, Number(data.queue_running || 0) * 45 + Number(data.queue_pending || 0) * 12)
     : 0;
+
   const metaParts = [];
   if (online) metaParts.push(`运行 ${data.queue_running || 0} · 排队 ${data.queue_pending || 0}`);
   if (typeof data.ram_free_gb === 'number' && data.ram_free_gb > 0) metaParts.push(`可用内存 ${data.ram_free_gb} GB`);
   if (svc.pid) metaParts.push(`PID ${svc.pid}${svc.managed ? ' · 绘匣托管' : ' · 外部进程'}`);
-  if (!online && cfg.error) metaParts.push(cfg.error);
-  else if (!online && cfg.dir) metaParts.push(shortPath(cfg.dir));
+  if (starting) metaParts.push('正在启动，模型加载可能需要几十秒');
+  if (!manageable) {
+    metaParts.push(svc.reason || '当前 ComfyUI 地址不是本机回环地址；绘匣不能管理远程服务进程');
+  } else if (blocked) {
+    const who = `${svc.process_name || '其他进程'}（PID ${listenerPid}）`;
+    metaParts.push(`端口 ${svc.port ?? ''} 已被 ${who} 占用`);
+    metaParts.push(isPythonProcess(svc.process_name)
+      ? '它可能就是你的 ComfyUI：若在别的端口运行，请在设置里把 ComfyUI 地址改成它实际监听的端口'
+      : '绘匣不会结束非 Python 进程，请先自行关闭它');
+  } else if (!online && unconfigured) {
+    metaParts.push(cfg.error || '尚未配置 ComfyUI 目录与 Python');
+    metaParts.push('点「手动填写」补全后即可启动');
+  } else if (!online && cfg.dir) {
+    metaParts.push(shortPath(cfg.dir));
+    metaParts.push(`未在 ${data.origin || '当前地址'} 监听到服务`);
+  }
 
   clear(host);
   host.className = `refine-service ${stateCls}`;
@@ -321,38 +362,48 @@ async function refreshServicePanel(host) {
       h('span', { class: 'refine-service-dot' }),
       h('strong', { text: 'ComfyUI 引擎' }),
       h('span', { class: `refine-service-state ${stateCls}`, text: stateText }),
-      infoTip('仅管理本机 ComfyUI 进程；不会修改 ComfyUI 配置，也不会在队列失败时自动重启。关闭外部手动启动的进程前会再次确认。')),
+      infoTip(SERVICE_TIP)),
     h('div', { class: 'refine-service-meta', text: metaParts.join('　') || data.origin || '' }),
     h('div', { class: 'refine-service-meter' }, h('i', { style: `width:${queueLoad}%` })));
+  host.appendChild(info);
 
   const actions = h('div', { class: 'refine-service-actions' });
-  if (!online) {
+  if (manageable) {
+    if (!online && !blocked) {
+      actions.appendChild(h('button', {
+        class: 'button button-primary', type: 'button',
+        text: starting ? '启动中…' : '启动服务',
+        disabled: starting || serviceActionBusy || !cfg.valid,
+        on: { click: () => void startComfyFromUi() },
+      }));
+    }
+    // 只对 Python 进程提供「关闭服务」：非 Python 进程即使占用端口也拒绝结束（后端同样会拦），不在界面上给出做不到的按钮
+    if (svc.can_stop && isPythonProcess(svc.process_name)) {
+      actions.appendChild(h('button', {
+        class: 'button refine-stop-btn', type: 'button',
+        text: '关闭服务',
+        disabled: serviceActionBusy,
+        on: { click: () => void stopComfyFromUi() },
+      }));
+    }
     actions.appendChild(h('button', {
-      class: 'button button-primary',
-      text: starting ? '启动中…' : '启动服务',
-      disabled: starting || serviceActionBusy || !cfg.valid,
-      on: { click: () => void startComfyFromUi() },
-    }));
-  }
-  if (svc.can_stop) {
-    actions.appendChild(h('button', {
-      class: 'button refine-stop-btn',
-      text: '关闭服务',
+      class: 'button', type: 'button', text: '一键导入',
       disabled: serviceActionBusy,
-      on: { click: () => void stopComfyFromUi() },
+      on: { click: () => void importComfyConfig() },
     }));
+    actions.appendChild(h('button', {
+      class: 'button', type: 'button', text: '手动填写',
+      disabled: serviceActionBusy,
+      on: { click: () => void editComfyConfig(cfg) },
+    }));
+    host.appendChild(actions);
   }
-  actions.appendChild(h('button', {
-    class: 'button',
-    text: '启动设置',
-    disabled: serviceActionBusy,
-    on: { click: () => void editComfyConfig(cfg) },
-  }));
-  host.appendChild(info);
-  host.appendChild(actions);
 
-  const comfyBar = document.getElementById('refineBarComfy');
-  if (comfyBar) comfyBar.style.width = online ? `${Math.max(18, 100 - queueLoad)}%` : '0%';
+  // 「ComfyUI / 内存」指标卡只由本面板写入，避免任务指标与引擎状态互相覆盖
+  const kpiText = online
+    ? (typeof data.ram_free_gb === 'number' && data.ram_free_gb > 0 ? `${data.ram_free_gb} GB 可用` : '在线')
+    : stateText;
+  setComfyKpi(kpiText, online ? Math.max(18, 100 - queueLoad) : 0);
 }
 
 function shortPath(path) {
@@ -361,6 +412,75 @@ function shortPath(path) {
   const parts = s.split(/[\\/]/).filter(Boolean);
   if (parts.length <= 3) return s;
   return '…/' + parts.slice(-3).join('/');
+}
+
+function candidateMeta(c) {
+  const parts = [CANDIDATE_SOURCES[c.source] || '探测'];
+  if (c.running && c.port) parts.push(`监听端口 ${c.port}`);
+  parts.push(c.valid ? 'Python 已找到' : '未找到 Python，导入后需手动补全');
+  return parts.join(' · ');
+}
+
+function chooseCandidate(candidates, origin) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      closeShortcutsModal();
+      resolve(value);
+    };
+    const modal = document.getElementById('shortcutsModal');
+    const closeBtn = document.getElementById('shortcutsCloseBtn');
+    const portMismatch = candidates.find((c) => c.running && c.port && origin && !origin.endsWith(`:${c.port}`));
+    openCustomModal('选择 ComfyUI 实例', (box) => {
+      box.appendChild(h('p', { class: 'modal-note', text: '探测到多个 ComfyUI 目录，选择一个导入。导入只写入绘匣的启动配置，不会改动 ComfyUI 本身。' }));
+      if (portMismatch) {
+        box.appendChild(h('p', {
+          class: 'modal-note',
+          style: 'background:#fff4d6;color:#8a5a00;',
+          text: `注意：正在运行的实例监听在端口 ${portMismatch.port}，而绘匣当前连接地址是 ${origin}。导入不会改地址；如连不上，请在设置里把 ComfyUI 地址改成 http://127.0.0.1:${portMismatch.port}。`,
+        }));
+      }
+      const list = h('div', { class: 'refine-candidate-list' });
+      for (const c of candidates) {
+        list.appendChild(h('div', { class: 'refine-candidate' },
+          h('div', { style: 'min-width:0;' },
+            h('div', { class: 'refine-candidate-path', text: c.dir, title: c.dir }),
+            h('div', { class: 'refine-candidate-meta', text: candidateMeta(c) })),
+          h('button', { class: 'button button-primary', type: 'button', text: '导入这个', on: { click: () => finish(c) } })));
+      }
+      box.appendChild(list);
+    }, '取消');
+    closeBtn?.addEventListener('click', () => finish(null), { once: true });
+    modal?.addEventListener('click', (e) => { if (e.target === modal) finish(null); }, { once: true });
+  });
+}
+
+async function importComfyConfig() {
+  if (serviceActionBusy) return;
+  serviceActionBusy = true;
+  try {
+    const res = await detectComfyService();
+    const candidates = (res.candidates || []).filter((c) => c && c.dir);
+    if (!candidates.length) {
+      showToast(res.truncated
+        ? '磁盘扫描已达上限仍未找到 ComfyUI，请点「手动填写」指定目录与 Python'
+        : '未探测到本机 ComfyUI，请点「手动填写」指定目录与 Python');
+      return;
+    }
+    const pick = candidates.length === 1 ? candidates[0] : await chooseCandidate(candidates, res.origin || '');
+    if (!pick) return;
+    await saveComfyServiceConfig({ dir: pick.dir, python: pick.python || '', args: '' });
+    showToast(pick.valid
+      ? `已导入引擎配置：${shortPath(pick.dir)}`
+      : '已导入目录，但没找到可用的 Python，请点「手动填写」补全');
+  } catch (e) {
+    showToast('一键导入失败：' + errText(e));
+  } finally {
+    serviceActionBusy = false;
+    await refreshPage();
+  }
 }
 
 async function startComfyFromUi() {
@@ -399,24 +519,23 @@ async function stopComfyFromUi() {
 
 async function editComfyConfig(cfg) {
   const values = await showFormModal({
-    title: 'ComfyUI 启动设置',
+    title: '手动填写 ComfyUI 启动配置',
     okLabel: '保存设置',
-    tip: '目录需包含 main.py；Python 建议使用 ComfyUI 自己的 .venv / venv。程序会自动追加 main.py --port；额外参数可填写 --cache-none 等，若自行填写 --port 则以填写值为准。',
+    tip: '目录需包含 main.py；Python 建议使用 ComfyUI 自己的 .venv / venv。程序会自动追加 main.py --port；额外参数可填写 --cache-none 等，若自行填写 --port 则以填写值为准。只写入绘匣的启动配置，不会改动 ComfyUI 本身。',
     fields: [
-      { name: 'dir', label: 'ComfyUI 目录', type: 'text', value: cfg.dir || '', placeholder: '例如 D:\\AI\\ComfyUI' },
-      { name: 'python', label: 'Python 路径', type: 'text', value: cfg.python || '', placeholder: '例如 .venv\\Scripts\\python.exe' },
+      { name: 'dir', label: 'ComfyUI 目录', type: 'text', value: cfg.dir || '', placeholder: '例如 D:\\AI\\ComfyUI', help: 'ComfyUI 根目录（其下有 main.py）' },
+      { name: 'python', label: 'Python 路径', type: 'text', value: cfg.python || '', placeholder: '例如 .venv\\Scripts\\python.exe', help: '留空则自动找 .venv / venv / python_embeded' },
       { name: 'args', label: '额外启动参数（可选）', type: 'textarea', rows: 3, value: cfg.args || '', placeholder: '例如 --cache-none --dont-upcast-attention' },
     ],
     validate: (v) => {
       if (!String(v.dir || '').trim()) return '请选择 ComfyUI 根目录';
-      if (!String(v.python || '').trim()) return '请填写 Python 可执行文件路径';
       return '';
     },
   });
   if (!values) return;
   try {
     await saveComfyServiceConfig({ dir: values.dir, python: values.python, args: values.args });
-    showToast('ComfyUI 启动设置已保存');
+    showToast('ComfyUI 启动配置已保存');
     await refreshPage();
   } catch (e) {
     showToast('保存失败：' + errText(e));
@@ -525,29 +644,22 @@ function buildJobCard(job, onChanged) {
 async function refreshQueuePanel(host) {
   if (!host || !host.isConnected) return;
   let data = null;
-  try { data = await getRefineQueueDetail(); } catch (e) { data = { online: false, error: errText(e), running: [], pending: [] }; }
+  try { data = await getRefineQueueDetail(); }
+  catch { data = { online: false, error_code: 'api_error' }; }
   if (!host.isConnected) return;
-  const setKpi = (id, text, title = '') => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text;
-    if (title) el.title = title;
-  };
   clear(host);
   const panel = h('div', { class: 'refine-queue-panel', id: 'refineQueuePanel' });
   if (!data.online) {
-    setKpi('refineKpiRunning', '—');
-    setKpi('refineKpiWaiting', '—');
-    setKpi('refineKpiComfy', '未连接', data.error || '');
-    panel.appendChild(h('div', { class: 'refine-queue-head' }, h('span', { class: 'badge warn', text: 'ComfyUI 未连接' }), h('span', { class: 'module-card-meta', text: data.error || '请确认 ComfyUI 已启动；不会修改 ComfyUI 配置。' })));
+    // 离线时只给出可执行的下一步，不把底层连接异常原文抛给用户
+    const hint = data.error_code === 'api_error'
+      ? '读取队列失败，稍后自动重试。'
+      : `未在 ${data.origin || '当前地址'} 监听到 ComfyUI。配置好引擎后可在上方引擎卡片启动服务；绘匣不会自动启动或重启 ComfyUI。`;
+    panel.appendChild(h('div', { class: 'refine-queue-head' },
+      h('span', { class: 'badge warn', text: 'ComfyUI 未运行' }),
+      h('span', { class: 'module-card-meta', text: hint })));
     host.appendChild(panel);
     return;
   }
-  const runningCount = Number(data.running_count ?? (data.running || []).length ?? 0);
-  const pendingCount = Number(data.pending_count ?? (data.pending || []).length ?? 0);
-  setKpi('refineKpiRunning', String(runningCount));
-  setKpi('refineKpiWaiting', String(pendingCount));
-  setKpi('refineKpiComfy', typeof data.ram_free_gb === 'number' ? `${data.ram_free_gb} GB` : '在线', `${data.origin || ''}${data.version ? ` v${data.version}` : ''}`);
   panel.appendChild(h('div', { class: 'refine-queue-head' },
     h('span', { class: 'badge ok', text: '实时队列只读' }),
     h('span', { class: 'module-card-meta', text: `${data.origin || ''}${data.version ? ' · v' + data.version : ''}` })));

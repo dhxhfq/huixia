@@ -76,7 +76,6 @@ body { overflow: hidden; }
 .side-section { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
 .side-section-head { display: flex; align-items: center; justify-content: space-between; gap:6px; font-size:13px; font-weight: 600; color: var(--muted); padding: 2px 6px 6px; }
 .side-section-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.sidebar .info-tip::after { max-width: 200px; left: -30px; }
 .side-mini-btn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 5px; cursor: pointer; font-size:12px; padding: 1px 6px; }
 .side-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
 .tree-node, .col-item { display: flex; align-items: center; gap: 4px; border-radius: 5px; font-size:13px; color: var(--text); }
@@ -104,7 +103,7 @@ body { overflow: hidden; }
 .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .search-box .search-input-wide { flex: 1; min-width: 0; max-width: none; min-height: 30px; padding: 5px 9px; border: none; border-radius: 7px; background: transparent; color: var(--text); font-size:14px; outline: none; box-shadow: none; }
 .search-box #searchBtn { min-height: 30px; padding: 4px 13px; border-radius: 7px; font-size:13px; flex-shrink: 0; }
-.topbar select, .topbar input:not(.search-input-wide), .filter-panel select, .filter-panel input { padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size:13px; }
+.topbar input:not(.search-input-wide), .filter-panel input { padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font-size:13px; }
 .topbar-row > select { min-height: 36px; }
 @media (max-width: 980px) {
   .topbar-row { flex-wrap: wrap; }
@@ -171,21 +170,19 @@ body.focus-mode .topbar-secondary, body.focus-mode .filter-panel { display: none
 .modal-note { font-size:13px; color: var(--muted); background: var(--panel-2); padding: 8px 10px; border-radius: 6px; margin: 0 0 12px; line-height: 1.5; }
 .form-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 11px; font-size:13px; }
 .form-label { color: var(--muted); font-weight: 600; }
-.form-field input, .form-field textarea, .form-field select { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size:14px; font-family: inherit; width: 100%; box-sizing: border-box; }
+.form-field input, .form-field textarea { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size:14px; font-family: inherit; width: 100%; box-sizing: border-box; }
 .form-help { color: var(--muted); font-size:12px; }
 
 /* 设置弹窗：分组简洁、技术说明收进提示标，ComfyUI 连接默认折叠 */
 .settings-section { margin-bottom: 14px; }
 .settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 14px; color: var(--text); margin: 0 0 8px; }
-.settings-section-head .info-tip::after { left: auto; right: 0; }
 .settings-dir-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .settings-dir-list .snippet-item > span:first-child { flex: 1; min-width: 0; word-break: break-all; }
 .settings-add-row { display: flex; gap: 8px; align-items: center; }
-.settings-add-row input, .settings-add-row select { flex: 1; min-width: 0; min-height: 34px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
+.settings-add-row input { flex: 1; min-width: 0; min-height: 34px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
 .settings-add-row .button { min-height: 34px; padding: 5px 13px; font-size: 13px; flex-shrink: 0; }
 .settings-row { display: flex; align-items: center; gap: 10px; }
 .settings-row-label { font-size: 14px; font-weight: 600; color: var(--text); }
-.settings-row select { padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
 .settings-advanced { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
 .settings-advanced summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 600; outline: none; }
 .settings-advanced summary:hover, .settings-advanced summary:focus-visible { color: var(--text); }
