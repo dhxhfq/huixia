@@ -164,6 +164,10 @@ export const exportWorkflowJson = async (body) => (await request('/api/workflow/
 export const exportCleanImages = async (paths, dir = '') => (await request('/api/export/clean', { method: 'POST', body: { paths, dir } })).json();
 export const getExportDefaults = async () => (await request('/api/export/defaults')).json();
 export const getComfyStatus = async () => (await request('/api/comfy/status')).json();
+export const getComfyService = async () => (await request('/api/comfy/service')).json();
+export const saveComfyServiceConfig = async (body) => (await request('/api/comfy/config', { method: 'POST', body })).json();
+export const startComfyService = async (body = {}) => (await request('/api/comfy/start', { method: 'POST', body })).json();
+export const stopComfyService = async (force = false) => (await request('/api/comfy/stop', { method: 'POST', body: { force } })).json();
 export const saveComfySettings = async (origin) => (await request('/api/comfy/settings', { method: 'POST', body: { origin } })).json();
 export const prepareComfy = async (body) => (await request('/api/comfy/prepare', { method: 'POST', body })).json();
 export const submitComfyQueue = async (body) => (await request('/api/comfy/queue', { method: 'POST', body })).json();

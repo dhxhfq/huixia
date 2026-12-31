@@ -15,6 +15,7 @@ public sealed class LocalServer
     private readonly SyncService _sync;
     private readonly Dictionary<string, Func<HttpListenerContext, Task>> _routes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ComfyClient _comfyClient = new();
+    private readonly ComfyServiceManager _comfyServices;
     private readonly RefineJobTracker _refineTracker;
     private readonly DirectoryWatcherService _watcher;
     private readonly DuplicateService _duplicates;
@@ -28,6 +29,7 @@ public sealed class LocalServer
     {
         _db = db;
         _sync = sync;
+        _comfyServices = new ComfyServiceManager(db);
         _refineTracker = new RefineJobTracker(db);
         _watcher = new DirectoryWatcherService(db, sync);
         _duplicates = new DuplicateService(db);
@@ -37,7 +39,7 @@ public sealed class LocalServer
         LoraAndStatsEndpoints.Register(_routes, _db, _sync);
         RecipeEndpoints.Register(_routes, _db);
         WorkflowExportEndpoints.Register(_routes, _db);
-        ComfyEndpoints.Register(_routes, _db);
+        ComfyEndpoints.Register(_routes, _db, _comfyServices);
         RefineEndpoints.Register(_routes, _db, _refineTracker, _comfyClient);
         OrganizeEndpoints.Register(_routes, _db, _comfyClient, _duplicates);
     }

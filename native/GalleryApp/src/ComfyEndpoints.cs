@@ -11,7 +11,7 @@ namespace GalleryApp;
 /// </summary>
 public static class ComfyEndpoints
 {
-    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db)
+    public static void Register(Dictionary<string, Func<HttpListenerContext, Task>> routes, GalleryDb db, ComfyServiceManager services)
     {
         var client = new ComfyClient();
 
@@ -19,6 +19,64 @@ public static class ComfyEndpoints
         {
             string origin = ComfyClient.GetOrigin(db);
             await WriteJsonAsync(ctx, await client.GetStatusAsync(origin));
+        };
+
+        routes["GET /api/comfy/service"] = async ctx =>
+        {
+            string origin = ComfyClient.GetOrigin(db);
+            object status = await client.GetStatusAsync(origin);
+            var node = JsonSerializer.SerializeToNode(status, HttpApiHelpers.JsonOpts)?.AsObject()
+                ?? new JsonObject();
+            node["service"] = services.Describe();
+            await WriteJsonAsync(ctx, node);
+        };
+
+        routes["POST /api/comfy/config"] = async ctx =>
+        {
+            try
+            {
+                using var doc = await ReadJsonAsync(ctx);
+                var root = doc.RootElement;
+                var config = services.SaveConfig(
+                    GetStr(root, "dir", ""),
+                    GetStr(root, "python", ""),
+                    GetStr(root, "args", ""));
+                await WriteJsonAsync(ctx, new { ok = true, service = config });
+            }
+            catch (ArgumentException ex) { await WriteTextAsync(ctx, ex.Message, 400); }
+        };
+
+        routes["POST /api/comfy/start"] = async ctx =>
+        {
+            try
+            {
+                using var doc = await ReadJsonAsync(ctx);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object
+                    && (root.TryGetProperty("dir", out _) || root.TryGetProperty("python", out _) || root.TryGetProperty("args", out _)))
+                {
+                    services.SaveConfig(GetStr(root, "dir", ""), GetStr(root, "python", ""), GetStr(root, "args", ""));
+                }
+                var result = services.Start();
+                await WriteJsonAsync(ctx, result);
+            }
+            catch (ArgumentException ex) { await WriteTextAsync(ctx, ex.Message, 400); }
+            catch (InvalidOperationException ex) { await WriteTextAsync(ctx, ex.Message, 400); }
+        };
+
+        routes["POST /api/comfy/stop"] = async ctx =>
+        {
+            try
+            {
+                bool force = false;
+                if (ctx.Request.ContentLength64 > 0)
+                {
+                    using var doc = await ReadJsonAsync(ctx);
+                    force = doc.RootElement.TryGetProperty("force", out var f) && f.GetBoolean();
+                }
+                await WriteJsonAsync(ctx, services.Stop(force));
+            }
+            catch (InvalidOperationException ex) { await WriteTextAsync(ctx, ex.Message, 400); }
         };
 
         routes["POST /api/comfy/settings"] = async ctx =>

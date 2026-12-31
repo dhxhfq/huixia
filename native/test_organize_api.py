@@ -227,6 +227,22 @@ def main():
             assert h.get("error"), "离线时应给出错误提示"
         print(f"[OK] 队列只读 online={q['online']}，模型健康检查 online={h['online']}")
 
+        # ---- 5.0 ComfyUI 本机服务控制台：只读状态、非法启动路径 400；测试绝不强制结束外部进程 ----
+        svc = req("/api/comfy/service")[1]
+        assert isinstance(svc.get("online"), bool), svc
+        assert svc.get("service", {}).get("manageable") is True, svc
+        bad_dir = os.path.join(tmp_dir, "__no_comfy_dir__")
+        code, _ = req("/api/comfy/config", "POST", {"dir": bad_dir, "python": "python", "args": ""}, expect_ok=False)
+        assert code == 400, "不存在的 ComfyUI 目录应返回 400"
+        code, _ = req("/api/comfy/start", "POST", {"dir": bad_dir, "python": "python", "args": ""}, expect_ok=False)
+        assert code == 400, "非法配置不应启动 ComfyUI"
+        stop_res = req("/api/comfy/stop", "POST", {"force": False})[1]
+        if stop_res.get("requires_confirm"):
+            assert stop_res.get("pid") and stop_res.get("process_name"), stop_res
+        else:
+            assert stop_res.get("stopped") is True, stop_res
+        print("[OK] ComfyUI 服务控制台状态、启动校验与外部进程二次确认协议")
+
         # ---- 5.1 使用统计：最近 14 个自然日补零；移入回收站的历史 meta 不计入状态分布 ----
         def pending_stat_count() -> int:
             data = req("/api/analytics")[1]

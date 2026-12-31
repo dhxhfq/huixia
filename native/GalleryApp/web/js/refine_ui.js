@@ -1,6 +1,7 @@
 import {
-  API_BASE, ackRefineJobs, batchQueueRefine, cancelRefineJob, deleteRefinePreset, getRefineJobs, getRefineLineage,
-  getRefineOptions, getRefinePresets, getRefineQueueDetail, prepareRefine, queueRefine, retryRefineJob, saveRefinePreset,
+  API_BASE, ackRefineJobs, batchQueueRefine, cancelRefineJob, deleteRefinePreset, getComfyService, getRefineJobs, getRefineLineage,
+  getRefineOptions, getRefinePresets, getRefineQueueDetail, prepareRefine, queueRefine, retryRefineJob, saveComfyServiceConfig,
+  saveRefinePreset, startComfyService, stopComfyService,
 } from './api.js';
 import { h, clear, infoTip, setTip } from './dom.js';
 import { askConfirm, elements, showToast } from './view.js';
@@ -16,6 +17,7 @@ let hooks = { switchView: null, loadImages: null, openImage: null };
 let pollBusy = false;
 let pageTimer = null;
 let pageBusy = false;
+let serviceActionBusy = false;
 let lineageToken = 0;
 let refineToastEl = null;
 
@@ -156,10 +158,24 @@ export async function loadRefineView() {
   stopPageTimer();
   clear(host);
 
-  const runningKpi = h('div', { class: 'refine-kpi is-running' }, h('div', { class: 'refine-kpi-label', text: '运行中' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiRunning', text: '—' }));
-  const waitingKpi = h('div', { class: 'refine-kpi is-waiting' }, h('div', { class: 'refine-kpi-label', text: '等待中' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiWaiting', text: '—' }));
-  const doneKpi = h('div', { class: 'refine-kpi is-ok' }, h('div', { class: 'refine-kpi-label', text: '最近完成' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiDone', text: '—' }));
-  const comfyKpi = h('div', { class: 'refine-kpi' }, h('div', { class: 'refine-kpi-label', text: 'ComfyUI / 内存' }), h('div', { class: 'refine-kpi-value', id: 'refineKpiComfy', style: 'font-size:16px;line-height:1.5;', text: '检测中' }));
+  const runningKpi = h('div', { class: 'refine-kpi is-running' },
+    h('div', { class: 'refine-kpi-label', text: '运行中' }),
+    h('div', { class: 'refine-kpi-value', id: 'refineKpiRunning', text: '—' }),
+    h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarRunning' })));
+  const waitingKpi = h('div', { class: 'refine-kpi is-waiting' },
+    h('div', { class: 'refine-kpi-label', text: '等待中' }),
+    h('div', { class: 'refine-kpi-value', id: 'refineKpiWaiting', text: '—' }),
+    h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarWaiting' })));
+  const doneKpi = h('div', { class: 'refine-kpi is-ok' },
+    h('div', { class: 'refine-kpi-label', text: '最近完成' }),
+    h('div', { class: 'refine-kpi-value', id: 'refineKpiDone', text: '—' }),
+    h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarDone' })));
+  const comfyKpi = h('div', { class: 'refine-kpi is-comfy' },
+    h('div', { class: 'refine-kpi-label', text: 'ComfyUI / 内存' }),
+    h('div', { class: 'refine-kpi-value', id: 'refineKpiComfy', style: 'font-size:16px;line-height:1.5;', text: '检测中' }),
+    h('div', { class: 'refine-kpi-meter' }, h('i', { id: 'refineBarComfy' })));
+  const distHost = h('div', { class: 'refine-dist', id: 'refineDistHost' });
+  const serviceHost = h('div', { id: 'refineServiceHost' });
   const queueHost = h('div', { id: 'refineQueueHost' });
   const listBox = h('div', { class: 'refine-jobs-list', id: 'refineJobsList' });
 
@@ -169,6 +185,10 @@ export async function loadRefineView() {
         h('p', { class: 'refine-page-sub', text: '后台跟踪重绘与放大任务；完成后自动回流图库并记录血缘，可直接对比、重试或查看结果。' }),
         h('button', { class: 'button', text: '刷新', on: { click: () => void refreshPage() } }))),
     h('div', { class: 'refine-kpi-grid' }, runningKpi, waitingKpi, doneKpi, comfyKpi),
+    h('section', { class: 'refine-panel refine-dist-panel' },
+      h('div', { class: 'refine-panel-head' }, h('div', { class: 'refine-panel-title', text: '任务分布' })),
+      distHost),
+    h('section', { class: 'refine-panel refine-service-panel' }, serviceHost),
     h('section', { class: 'refine-panel' },
       h('div', { class: 'refine-panel-head' }, h('div', { class: 'refine-panel-title', text: 'ComfyUI 实时队列' })),
       queueHost),
@@ -187,7 +207,8 @@ async function refreshPage() {
   if (pageBusy) return;
   const listBox = document.getElementById('refineJobsList');
   const queueHost = document.getElementById('refineQueueHost');
-  if (!listBox || !queueHost) { stopPageTimer(); return; }
+  const serviceHost = document.getElementById('refineServiceHost');
+  if (!listBox || !queueHost || !serviceHost) { stopPageTimer(); return; }
   pageBusy = true;
   try {
     const [jobsData] = await Promise.all([
@@ -199,6 +220,7 @@ async function refreshPage() {
         return { jobs: [] };
       }),
       refreshQueuePanel(queueHost).catch(() => {}),
+      refreshServicePanel(serviceHost).catch(() => {}),
     ]);
     const jobs = jobsData.jobs || [];
     updateBadge(jobsData);
@@ -208,13 +230,197 @@ async function refreshPage() {
 }
 
 function updateJobKpis(jobs) {
-  const running = jobs.filter((j) => j.status === 'running').length;
-  const queued = jobs.filter((j) => j.status === 'queued').length;
-  const done = jobs.filter((j) => j.status === 'success').length;
+  const counts = {
+    running: jobs.filter((j) => j.status === 'running').length,
+    queued: jobs.filter((j) => j.status === 'queued').length,
+    success: jobs.filter((j) => j.status === 'success').length,
+    failed: jobs.filter((j) => ['failed', 'cancelled', 'interrupted'].includes(j.status)).length,
+  };
   const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-  setText('refineKpiRunning', String(running));
-  setText('refineKpiWaiting', String(queued));
-  setText('refineKpiDone', String(done));
+  const setBar = (id, value, max) => { const el = document.getElementById(id); if (el) el.style.width = `${max > 0 ? Math.max(value > 0 ? 6 : 0, Math.round(value / max * 100)) : 0}%`; };
+  setText('refineKpiRunning', String(counts.running));
+  setText('refineKpiWaiting', String(counts.queued));
+  setText('refineKpiDone', String(counts.success));
+  const maxKpi = Math.max(1, counts.running, counts.queued, counts.success);
+  setBar('refineBarRunning', counts.running, maxKpi);
+  setBar('refineBarWaiting', counts.queued, maxKpi);
+  setBar('refineBarDone', counts.success, maxKpi);
+  renderDistribution(jobs, counts);
+}
+
+function renderDistribution(jobs, counts) {
+  const host = document.getElementById('refineDistHost');
+  if (!host) return;
+  clear(host);
+  const total = jobs.length;
+  if (!total) {
+    host.appendChild(h('div', { class: 'refine-dist-empty', text: '暂无任务记录；发起细化或放大后，这里会显示状态构成。' }));
+    return;
+  }
+  const segments = [
+    { key: 'running', label: '运行中', value: counts.running, cls: 'is-running' },
+    { key: 'queued', label: '等待中', value: counts.queued, cls: 'is-waiting' },
+    { key: 'success', label: '已完成', value: counts.success, cls: 'is-success' },
+    { key: 'failed', label: '异常/取消', value: counts.failed, cls: 'is-failed' },
+  ].filter((s) => s.value > 0);
+  const bar = h('div', { class: 'refine-dist-bar' });
+  for (const seg of segments) {
+    bar.appendChild(h('i', {
+      class: `refine-dist-seg ${seg.cls}`,
+      style: `width:${seg.value / total * 100}%`,
+      title: `${seg.label} ${seg.value}`,
+    }));
+  }
+  const legend = h('div', { class: 'refine-dist-legend' });
+  for (const seg of segments) {
+    legend.appendChild(h('span', { class: 'refine-dist-key' },
+      h('i', { class: `refine-dot ${seg.cls}` }),
+      h('b', { text: String(seg.value) }),
+      h('span', { text: seg.label })));
+  }
+  host.appendChild(bar);
+  host.appendChild(legend);
+}
+
+async function refreshServicePanel(host) {
+  if (!host || !host.isConnected || serviceActionBusy) return;
+  let data = null;
+  try { data = await getComfyService(); }
+  catch (e) {
+    clear(host);
+    host.appendChild(h('div', { class: 'refine-service is-offline' },
+      h('span', { class: 'refine-service-dot' }),
+      h('div', { class: 'refine-service-info' },
+        h('strong', { text: 'ComfyUI 服务状态读取失败' }),
+        h('span', { class: 'module-card-meta', text: errText(e) }))));
+    return;
+  }
+  if (!host.isConnected) return;
+  const svc = data.service || {};
+  const cfg = svc.config || {};
+  const online = Boolean(data.online);
+  const starting = Boolean(svc.starting);
+  const stateCls = online ? 'is-online' : starting ? 'is-starting' : 'is-offline';
+  const stateText = online
+    ? `在线${data.version ? ` · v${data.version}` : ''}`
+    : starting ? '启动中…' : cfg.valid ? '已停止' : '待配置';
+  const queueLoad = online
+    ? Math.min(100, Number(data.queue_running || 0) * 45 + Number(data.queue_pending || 0) * 12)
+    : 0;
+  const metaParts = [];
+  if (online) metaParts.push(`运行 ${data.queue_running || 0} · 排队 ${data.queue_pending || 0}`);
+  if (typeof data.ram_free_gb === 'number' && data.ram_free_gb > 0) metaParts.push(`可用内存 ${data.ram_free_gb} GB`);
+  if (svc.pid) metaParts.push(`PID ${svc.pid}${svc.managed ? ' · 绘匣托管' : ' · 外部进程'}`);
+  if (!online && cfg.error) metaParts.push(cfg.error);
+  else if (!online && cfg.dir) metaParts.push(shortPath(cfg.dir));
+
+  clear(host);
+  host.className = `refine-service ${stateCls}`;
+  const info = h('div', { class: 'refine-service-info' },
+    h('div', { class: 'refine-service-title' },
+      h('span', { class: 'refine-service-dot' }),
+      h('strong', { text: 'ComfyUI 引擎' }),
+      h('span', { class: `refine-service-state ${stateCls}`, text: stateText }),
+      infoTip('仅管理本机 ComfyUI 进程；不会修改 ComfyUI 配置，也不会在队列失败时自动重启。关闭外部手动启动的进程前会再次确认。')),
+    h('div', { class: 'refine-service-meta', text: metaParts.join('　') || data.origin || '' }),
+    h('div', { class: 'refine-service-meter' }, h('i', { style: `width:${queueLoad}%` })));
+
+  const actions = h('div', { class: 'refine-service-actions' });
+  if (!online) {
+    actions.appendChild(h('button', {
+      class: 'button button-primary',
+      text: starting ? '启动中…' : '启动服务',
+      disabled: starting || serviceActionBusy || !cfg.valid,
+      on: { click: () => void startComfyFromUi() },
+    }));
+  }
+  if (svc.can_stop) {
+    actions.appendChild(h('button', {
+      class: 'button refine-stop-btn',
+      text: '关闭服务',
+      disabled: serviceActionBusy,
+      on: { click: () => void stopComfyFromUi() },
+    }));
+  }
+  actions.appendChild(h('button', {
+    class: 'button',
+    text: '启动设置',
+    disabled: serviceActionBusy,
+    on: { click: () => void editComfyConfig(cfg) },
+  }));
+  host.appendChild(info);
+  host.appendChild(actions);
+
+  const comfyBar = document.getElementById('refineBarComfy');
+  if (comfyBar) comfyBar.style.width = online ? `${Math.max(18, 100 - queueLoad)}%` : '0%';
+}
+
+function shortPath(path) {
+  const s = String(path || '');
+  if (s.length <= 58) return s;
+  const parts = s.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 3) return s;
+  return '…/' + parts.slice(-3).join('/');
+}
+
+async function startComfyFromUi() {
+  if (serviceActionBusy) return;
+  serviceActionBusy = true;
+  try {
+    const res = await startComfyService();
+    if (res.already_online) showToast('ComfyUI 已在运行');
+    else showToast('已发起启动，模型加载可能需要几十秒');
+  } catch (e) {
+    showToast('启动失败：' + errText(e));
+  } finally {
+    serviceActionBusy = false;
+    await refreshPage();
+  }
+}
+
+async function stopComfyFromUi() {
+  if (serviceActionBusy) return;
+  serviceActionBusy = true;
+  try {
+    let res = await stopComfyService(false);
+    if (res.requires_confirm) {
+      const ok = await askConfirm(res.message || '该 ComfyUI 不是由绘匣启动，确认强制关闭？', '关闭外部 ComfyUI', '强制关闭');
+      if (!ok) return;
+      res = await stopComfyService(true);
+    }
+    if (res.stopped) showToast(res.already_stopped ? 'ComfyUI 已处于停止状态' : 'ComfyUI 服务已关闭');
+  } catch (e) {
+    showToast('关闭失败：' + errText(e));
+  } finally {
+    serviceActionBusy = false;
+    await refreshPage();
+  }
+}
+
+async function editComfyConfig(cfg) {
+  const values = await showFormModal({
+    title: 'ComfyUI 启动设置',
+    okLabel: '保存设置',
+    tip: '目录需包含 main.py；Python 建议使用 ComfyUI 自己的 .venv / venv。程序会自动追加 main.py --port；额外参数可填写 --cache-none 等，若自行填写 --port 则以填写值为准。',
+    fields: [
+      { name: 'dir', label: 'ComfyUI 目录', type: 'text', value: cfg.dir || '', placeholder: '例如 D:\\AI\\ComfyUI' },
+      { name: 'python', label: 'Python 路径', type: 'text', value: cfg.python || '', placeholder: '例如 .venv\\Scripts\\python.exe' },
+      { name: 'args', label: '额外启动参数（可选）', type: 'textarea', rows: 3, value: cfg.args || '', placeholder: '例如 --cache-none --dont-upcast-attention' },
+    ],
+    validate: (v) => {
+      if (!String(v.dir || '').trim()) return '请选择 ComfyUI 根目录';
+      if (!String(v.python || '').trim()) return '请填写 Python 可执行文件路径';
+      return '';
+    },
+  });
+  if (!values) return;
+  try {
+    await saveComfyServiceConfig({ dir: values.dir, python: values.python, args: values.args });
+    showToast('ComfyUI 启动设置已保存');
+    await refreshPage();
+  } catch (e) {
+    showToast('保存失败：' + errText(e));
+  }
 }
 
 function renderJobs(box, jobs, onChanged) {
